@@ -7,9 +7,13 @@ import { siteRouter } from "./site";
 vi.mock("server-only", () => ({}));
 vi.mock("~/auth", () => ({ auth: {} }));
 vi.mock("~/server/db", () => ({ db: {} }));
-vi.mock("~/server/utils/execShellCommand", () => ({
+vi.mock("~/server/utils/common", async (importActual) => ({
+  ...(await importActual<typeof import("~/server/utils/common")>()),
+  generateWgServerConfig: vi.fn(() => "[Interface]\nPrivateKey = secret-config-marker\n"),
+}));
+vi.mock("~/server/utils/execShellCommand", async (importActual) => ({
   runCommand: vi.fn(),
-  shellQuote: (v: string) => `'${v}'`,
+  shellQuote: (await importActual<typeof import("~/server/utils/execShellCommand")>()).shellQuote,
   wgGenkey: vi.fn(),
   wgPubkey: vi.fn(),
 }));
@@ -218,6 +222,92 @@ describe("siteRouter", () => {
       const { data } = tx.site.update.mock.calls[0]![0] as { data: Record<string, unknown> };
       expect(data).not.toHaveProperty("privateKey");
       expect(data).not.toHaveProperty("publicKey");
+    });
+  });
+
+  describe("remote ssh commands", () => {
+    const CONFIG_PATH = "/etc/wireguard/wg0.conf";
+    const remoteSite = { clients: [], configPath: CONFIG_PATH, hostname: "user@host", id: 1 };
+
+    function setup() {
+      const db = {
+        release: { create: vi.fn().mockResolvedValue({}) },
+        settings: { findMany: vi.fn().mockResolvedValue([]) },
+        site: {
+          findFirstOrThrow: vi.fn().mockResolvedValue(remoteSite),
+          findMany: vi.fn().mockResolvedValue([]),
+          update: vi.fn().mockResolvedValue({ remoteConfigCheckedAt: new Date(), remoteConfigHash: "h" }),
+        },
+      };
+      vi.mocked(runCommand).mockResolvedValue("");
+      return { caller: createCaller(db), db };
+    }
+
+    function sshCall() {
+      const call = vi.mocked(runCommand).mock.calls.find(([cmd]) => cmd === "ssh");
+      expect(call).toBeDefined();
+      const [, args, options] = call!;
+      return { args: args as string[], options, script: (args as string[]).at(-1)! };
+    }
+
+    test("write uses BatchMode and '--' immediately before the hostname", async () => {
+      await setup().caller.writeSiteConfigToDisk({ id: 1 });
+
+      const { args } = sshCall();
+      expect(args).toContain("BatchMode=yes");
+      const hostIndex = args.indexOf("user@host");
+      expect(hostIndex).toBeGreaterThan(0);
+      expect(args[hostIndex - 1]).toBe("--");
+    });
+
+    test("write passes the config via input, not argv", async () => {
+      await setup().caller.writeSiteConfigToDisk({ id: 1 });
+
+      const { args, options } = sshCall();
+      expect(options).toEqual({ input: expect.stringContaining("secret-config-marker") });
+      expect(args.join(" ")).not.toContain("secret-config-marker");
+    });
+
+    test("write only uses sudo -n with commands permitted by the README sudoers rule", async () => {
+      await setup().caller.writeSiteConfigToDisk({ id: 1 });
+
+      const { script } = sshCall();
+      const allowed = [
+        `cp '${CONFIG_PATH}' '${CONFIG_PATH}.bak'`,
+        `cp '/tmp/wg-remote-config.conf' '${CONFIG_PATH}'`,
+        `chmod 600 '${CONFIG_PATH}'`,
+      ];
+      const sudoSegments = script.split(";").filter((segment) => /\bsudo\b/.test(segment));
+      expect(sudoSegments).toHaveLength(allowed.length);
+
+      const seen: string[] = [];
+      for (const segment of sudoSegments) {
+        const match = /\bsudo -n ((?:cp|chmod) .*?)(?: 2>\/dev\/null)?(?: \|\| true)?\s*$/.exec(segment);
+        expect(match, `unexpected sudo usage: ${segment}`).not.toBeNull();
+        expect(allowed).toContain(match![1]);
+        seen.push(match![1]!);
+      }
+      expect(seen).toEqual(allowed);
+      expect(script.match(/\bsudo\b/g)).toHaveLength(allowed.length);
+    });
+
+    test("write script does not use mktemp or sudo test", async () => {
+      await setup().caller.writeSiteConfigToDisk({ id: 1 });
+
+      const { script } = sshCall();
+      expect(script).not.toContain("mktemp");
+      expect(script).not.toMatch(/sudo\s+(-n\s+)?test/);
+    });
+
+    test("read path uses sudo -n cat with the quoted config path", async () => {
+      const { caller } = setup();
+
+      await caller.refreshRemoteConfig({ force: true, id: 1 });
+
+      const { args, script } = sshCall();
+      expect(script).toBe(`sudo -n cat '${CONFIG_PATH}'`);
+      expect(args).toContain("BatchMode=yes");
+      expect(args[args.indexOf("user@host") - 1]).toBe("--");
     });
   });
 });

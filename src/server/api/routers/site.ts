@@ -456,7 +456,7 @@ async function getCurrentConfig(site: { configPath: string; hostname: null | str
         "BatchMode=yes",
         "--",
         site.hostname,
-        `sudo cat ${shellQuote(site.configPath)}`,
+        `sudo -n cat ${shellQuote(site.configPath)}`,
       ])
     : getConfigFromDisk(site.configPath));
   const currentConfig = raw.trim();
@@ -529,19 +529,30 @@ async function writeLocalConfig(configPath: string, config: string) {
   await fs.promises.writeFile(configPath, config, { encoding: "utf8", mode: 0o600 });
 }
 
+/**
+ * Remote staging file. Must stay in sync with the sudoers rule documented in README.md
+ * ("sudo cp /tmp/wg-remote-config.conf /etc/wireguard/*.conf").
+ */
+const REMOTE_STAGING_FILE = "/tmp/wg-remote-config.conf";
+
 async function writeRemoteConfig(hostname: string, configPath: string, config: string) {
-  // One ssh connection; the config is streamed over stdin into a private remote temp file.
-  // All dynamic values are passed as argv (no local shell) and shell-quoted for the remote shell.
+  // One ssh connection; the config is streamed over stdin. All dynamic values are passed as argv
+  // (no local shell) and shell-quoted for the remote shell. Only sudo commands permitted by the
+  // README's sudoers rule are used; `sudo -n` fails instead of prompting.
   const target = shellQuote(configPath);
+  const staging = shellQuote(REMOTE_STAGING_FILE);
   const remoteScript = [
     "set -e",
     "umask 077",
-    "tmp=$(mktemp)",
-    "trap 'rm -f \"$tmp\"' EXIT",
-    'cat > "$tmp"',
-    `if sudo test -f ${target}; then sudo cp ${target} ${shellQuote(`${configPath}.bak`)} || true; fi`,
-    `sudo cp "$tmp" ${target}`,
-    `sudo chmod 600 ${target}`,
+    // Fails (rather than following it) if another user planted a file/symlink at the staging path:
+    // rm can't remove it in sticky /tmp, and noclobber makes the redirect use O_EXCL.
+    `rm -f ${staging}`,
+    `trap "rm -f ${staging}" EXIT`,
+    "set -C",
+    `cat > ${staging}`,
+    `sudo -n cp ${target} ${shellQuote(`${configPath}.bak`)} 2>/dev/null || true`,
+    `sudo -n cp ${staging} ${target}`,
+    `sudo -n chmod 600 ${target}`,
   ].join("; ");
 
   await runCommand("ssh", ["-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "--", hostname, remoteScript], {
