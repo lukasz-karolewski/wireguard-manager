@@ -45,15 +45,15 @@
     "@types/archiver": "^8.0.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/dotenv": "^8.2.3",
-    "@types/jest": "^30.0.0",
     "@types/lodash": "^4.17.27",
     "@types/node": "^26.6.11",
     "@types/qrcode.react": "^3.0.0",
     "@types/react": "19.3.3",
+    "@vitejs/plugin-react": "^6.3.0",
     "globals": "^17.14.0",
-    "jest": "^30.5.2",
-    "jest-environment-jsdom": "^30.5.2",
-    "tsx": "^4.23.15"
+    "jsdom": "^31.0.1",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
   },
   "name": "wireguard-manager",
   "overrides": {
@@ -73,7 +73,8 @@
     "lint:fix": "biome check --write",
     "lint:summary": "biome check --summary",
     "start": "node server.js",
-    "test": "jest --watch",
+    "test": "vitest",
+    "test:run": "vitest run",
     "vsdebug": "next dev"
   },
   "type": "module",

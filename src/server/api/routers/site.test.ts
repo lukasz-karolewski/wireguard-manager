@@ -1,11 +1,12 @@
+import { describe, expect, test, vi } from "vitest";
 import type { TrpcContext } from "~/server/api/trpc";
 
 import { siteRouter } from "./site";
 
-jest.mock("server-only", () => ({}));
-jest.mock("~/auth", () => ({ auth: {} }));
-jest.mock("~/server/db", () => ({ db: {} }));
-jest.mock("~/server/utils/execShellCommand", () => ({ execShellCommand: jest.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("~/auth", () => ({ auth: {} }));
+vi.mock("~/server/db", () => ({ db: {} }));
+vi.mock("~/server/utils/execShellCommand", () => ({ execShellCommand: vi.fn() }));
 
 const PUBLIC_KEY = "a".repeat(44);
 
@@ -18,11 +19,11 @@ describe("siteRouter", () => {
   test("create should create a new site and mark it as default", async () => {
     const createdSite = { id: 1, name: "Site 1" };
     const tx = {
-      auditLog: { create: jest.fn().mockResolvedValue({}) },
-      site: { create: jest.fn().mockResolvedValue(createdSite) },
-      user: { update: jest.fn().mockResolvedValue({}) },
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      site: { create: vi.fn().mockResolvedValue(createdSite) },
+      user: { update: vi.fn().mockResolvedValue({}) },
     };
-    const db = { $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
+    const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
 
     const result = await createCaller(db).create({
       config_path: "/path/to/config",
@@ -65,14 +66,14 @@ describe("siteRouter", () => {
 
   test("getAll should return all sites with default flag and assigned network", async () => {
     const db = {
-      settings: { findFirst: jest.fn().mockResolvedValue({ name: "wg_network", value: "172.16.0.0/16" }) },
+      settings: { findFirst: vi.fn().mockResolvedValue({ name: "wg_network", value: "172.16.0.0/16" }) },
       site: {
-        findMany: jest.fn().mockResolvedValue([
+        findMany: vi.fn().mockResolvedValue([
           { clients: [], hostname: null, id: 1, name: "Site 1" },
           { clients: [], hostname: null, id: 2, name: "Site 2" },
         ]),
       },
-      user: { findFirst: jest.fn().mockResolvedValue({ defaultSiteId: 2 }) },
+      user: { findFirst: vi.fn().mockResolvedValue({ defaultSiteId: 2 }) },
     };
 
     const sites = await createCaller(db).getAll();

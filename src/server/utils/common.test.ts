@@ -1,3 +1,4 @@
+import { expect, test } from "vitest";
 import { generateCIDR } from "./common";
 
 test("generateCIDR should place site and device ids in the last two octets", () => {

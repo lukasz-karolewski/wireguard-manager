@@ -19,7 +19,7 @@ This is a **WireGuard VPN manager** — a self-hosted web app for managing site-
 - **Tailwind CSS 4.1** for styling
 - **react-hook-form** + **zod** for forms and validation
 - **Biome** for linting and formatting
-- **Jest** + **React Testing Library** for tests
+- **Vitest** + **React Testing Library** for tests (`npm test` watch, `npm run test:run` once)
 
 ## Deployment
 
