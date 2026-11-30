@@ -378,7 +378,9 @@ export const siteRouter = createTRPCRouter({
       } else if (public_key) {
         data.privateKey = "";
         data.publicKey = public_key;
-      } else {
+      } else if (private_key === null && public_key === null) {
+        // Both key fields explicitly cleared (form sends "", normalized to null): rotate.
+        // Omitting them (undefined) keeps the existing keypair.
         data.privateKey = await wgGenkey();
         data.publicKey = await wgPubkey(data.privateKey);
       }

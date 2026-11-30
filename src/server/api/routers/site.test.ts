@@ -151,4 +151,73 @@ describe("siteRouter", () => {
       });
     });
   });
+
+  describe("update key handling", () => {
+    const base = { endpointAddress: "172.16.0.1", id: 1, name: "Site 1" };
+    const NEW_PRIVATE_KEY = "GBUSbmGwQKVjhM3HkcyEyPKSaV2fJl9yGx3d6RnJm10=";
+
+    function setup() {
+      const tx = {
+        auditLog: { create: vi.fn().mockResolvedValue({}) },
+        site: { update: vi.fn().mockResolvedValue({ id: 1 }) },
+      };
+      const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
+      return { caller: createCaller(db), tx };
+    }
+
+    test("stores a given private key and derives the public key", async () => {
+      vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
+      const { caller, tx } = setup();
+
+      await caller.update({ ...base, private_key: PRIVATE_KEY });
+
+      expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
+      expect(wgGenkey).not.toHaveBeenCalled();
+      expect(tx.site.update).toHaveBeenCalledWith({
+        data: expect.objectContaining({ privateKey: PRIVATE_KEY, publicKey: PUBLIC_KEY }),
+        where: { id: 1 },
+      });
+    });
+
+    test("stores a given public key and clears the private key", async () => {
+      const { caller, tx } = setup();
+
+      await caller.update({ ...base, public_key: PUBLIC_KEY });
+
+      expect(wgGenkey).not.toHaveBeenCalled();
+      expect(wgPubkey).not.toHaveBeenCalled();
+      expect(tx.site.update).toHaveBeenCalledWith({
+        data: expect.objectContaining({ privateKey: "", publicKey: PUBLIC_KEY }),
+        where: { id: 1 },
+      });
+    });
+
+    test("rotates the keypair when both keys are explicitly sent empty", async () => {
+      vi.mocked(wgGenkey).mockResolvedValue(NEW_PRIVATE_KEY);
+      vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
+      const { caller, tx } = setup();
+
+      await caller.update({ ...base, private_key: "", public_key: "" });
+
+      expect(wgGenkey).toHaveBeenCalledTimes(1);
+      expect(wgPubkey).toHaveBeenCalledWith(NEW_PRIVATE_KEY);
+      expect(tx.site.update).toHaveBeenCalledWith({
+        data: expect.objectContaining({ privateKey: NEW_PRIVATE_KEY, publicKey: PUBLIC_KEY }),
+        where: { id: 1 },
+      });
+    });
+
+    test("leaves keys untouched when both key fields are omitted", async () => {
+      const { caller, tx } = setup();
+
+      await caller.update(base);
+
+      expect(wgGenkey).not.toHaveBeenCalled();
+      expect(wgPubkey).not.toHaveBeenCalled();
+      expect(tx.site.update).toHaveBeenCalledTimes(1);
+      const { data } = tx.site.update.mock.calls[0]![0] as { data: Record<string, unknown> };
+      expect(data).not.toHaveProperty("privateKey");
+      expect(data).not.toHaveProperty("publicKey");
+    });
+  });
 });
