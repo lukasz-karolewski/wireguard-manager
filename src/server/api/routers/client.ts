@@ -4,8 +4,9 @@ import "server-only";
 import type { Prisma } from "~/generated/prisma/client";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { generateClientConfig } from "~/server/utils/common";
-import { execShellCommand } from "~/server/utils/execShellCommand";
+import { wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
 import { ActionType, ClientConfigType } from "~/server/utils/types";
+import { wgKeySchema } from "~/server/utils/validators";
 import { emptyToNull } from "~/utils";
 
 interface Config {
@@ -54,13 +55,13 @@ export const clientRouter = createTRPCRouter({
         email: emptyToNull(z.email().optional()),
         name: z.string(),
         ownerId: emptyToNull(z.string().optional()),
-        private_key: emptyToNull(z.string().length(44).optional()),
+        private_key: emptyToNull(wgKeySchema.optional()),
         siteIds: z.array(z.number()).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const private_key = input.private_key ?? (await execShellCommand("wg genkey"));
-      const public_key = await execShellCommand(`echo "${private_key}" | wg pubkey`);
+      const private_key = input.private_key ?? (await wgGenkey());
+      const public_key = await wgPubkey(private_key);
 
       return ctx.db.$transaction(async (tx) => {
         let siteIds = input.siteIds;
@@ -286,7 +287,7 @@ export const clientRouter = createTRPCRouter({
         id: z.number(),
         name: z.string().min(2).optional(),
         ownerId: emptyToNull(z.string().optional()),
-        private_key: emptyToNull(z.string().length(44).optional()),
+        private_key: emptyToNull(wgKeySchema.optional()),
         siteIds: z.array(z.number()).optional(),
       }),
     )
@@ -304,7 +305,7 @@ export const clientRouter = createTRPCRouter({
 
       if (private_key) {
         data.privateKey = private_key;
-        data.publicKey = await execShellCommand(`echo "${private_key}" | wg pubkey`);
+        data.publicKey = await wgPubkey(private_key);
       }
 
       return ctx.db.$transaction(async (tx) => {

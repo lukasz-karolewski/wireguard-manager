@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { TrpcContext } from "~/server/api/trpc";
+
+import { wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
+import { clientRouter } from "./client";
+
+vi.mock("server-only", () => ({}));
+vi.mock("~/auth", () => ({ auth: {} }));
+vi.mock("~/server/db", () => ({ db: {} }));
+vi.mock("~/server/utils/execShellCommand", () => ({
+  runCommand: vi.fn(),
+  shellQuote: vi.fn(),
+  wgGenkey: vi.fn(),
+  wgPubkey: vi.fn(),
+}));
+
+const PRIVATE_KEY = "2MFTeIfiwt1UdMfPpkFPZPayaXnJpEG8EZ2M6GKeaGE=";
+const PUBLIC_KEY = "ewGJcV0JRgH3IZ1DBo7gpNETPA0WEuOAzSVaT86iMDE=";
+const MALICIOUS_KEYS = [
+  `";touch /tmp/x;echo "`.padEnd(44, "a"),
+  "$(touch /tmp/x)".padEnd(44, "a"),
+  "`id`".padEnd(44, "a"),
+  `${PRIVATE_KEY}\n`.concat("x"),
+];
+
+function createCaller(db: Record<string, unknown>) {
+  const ctx = { db, headers: new Headers(), session: { user: { id: "user-1" } } };
+  return clientRouter.createCaller(ctx as unknown as TrpcContext);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("clientRouter key validation", () => {
+  test.each(MALICIOUS_KEYS)("create rejects malicious private_key %j", async (key) => {
+    const db = { $transaction: vi.fn() };
+
+    await expect(createCaller(db).create({ name: "c", private_key: key })).rejects.toThrow();
+
+    expect(wgPubkey).not.toHaveBeenCalled();
+    expect(wgGenkey).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  test.each(MALICIOUS_KEYS)("update rejects malicious private_key %j", async (key) => {
+    const db = { $transaction: vi.fn() };
+
+    await expect(createCaller(db).update({ id: 1, private_key: key })).rejects.toThrow();
+
+    expect(wgPubkey).not.toHaveBeenCalled();
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  test("create derives the public key from a valid private key", async () => {
+    vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
+    const tx = {
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      client: { create: vi.fn().mockResolvedValue({ id: 1 }) },
+    };
+    const db = {
+      $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      site: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+
+    await createCaller(db).create({ name: "c", private_key: PRIVATE_KEY });
+
+    expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
+    expect(wgGenkey).not.toHaveBeenCalled();
+    expect(tx.client.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ privateKey: PRIVATE_KEY, publicKey: PUBLIC_KEY }),
+    });
+  });
+
+  test("create generates a key when none is supplied", async () => {
+    vi.mocked(wgGenkey).mockResolvedValue(PRIVATE_KEY);
+    vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
+    const tx = {
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      client: { create: vi.fn().mockResolvedValue({ id: 1 }) },
+    };
+    const db = {
+      $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      site: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+
+    await createCaller(db).create({ name: "c" });
+
+    expect(wgGenkey).toHaveBeenCalledTimes(1);
+    expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
+  });
+});

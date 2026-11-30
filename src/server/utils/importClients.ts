@@ -1,9 +1,8 @@
+import fs from "node:fs";
 import { unstable_noStore as noStore } from "next/cache";
 
-import { execShellCommand } from "~/server/utils/execShellCommand";
-
 export async function getAllClients(filename = "/etc/wireguard/wg0.conf") {
-  const wgConfig = await execShellCommand(`cat ${filename}`);
+  const wgConfig = await fs.promises.readFile(filename, "utf8");
 
   const clients = wgConfig.split(/\n(?=\[Peer\])/).map((clientConfig) => {
     const client = clientConfig.split("\n");

@@ -1,25 +1,24 @@
 import "server-only";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { z } from "zod";
 
 import type { Prisma } from "~/generated/prisma/client";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { compute_hash, generateCIDR, generateWgServerConfig } from "~/server/utils/common";
-import { execShellCommand } from "~/server/utils/execShellCommand";
+import { runCommand, shellQuote, wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
 import { ActionType } from "~/server/utils/types";
+import { configPathSchema, sshHostnameSchema, wgKeySchema } from "~/server/utils/validators";
 import { emptyToNull } from "~/utils";
 
 export const siteRouter = createTRPCRouter({
   create: protectedProcedure
     .input(
       z.object({
-        config_path: z.string().optional(),
+        config_path: configPathSchema.optional(),
         dns: emptyToNull(z.union([z.ipv4().optional(), z.ipv6().optional()])),
         dns_pihole: emptyToNull(z.union([z.ipv4().optional(), z.ipv6().optional()])),
         endpointAddress: z.union([z.ipv4(), z.ipv6()]).or(z.string()),
-        hostname: emptyToNull(z.string().optional()),
+        hostname: emptyToNull(sshHostnameSchema.optional()),
         id: z.number(),
         listenPort: z.number().min(1024).max(65_535).optional(),
         localAddresses: z.string().optional(),
@@ -29,8 +28,8 @@ export const siteRouter = createTRPCRouter({
         postDown: z.string().optional(),
         postUp: z.string().optional(),
 
-        private_key: emptyToNull(z.string().length(44).optional()),
-        public_key: emptyToNull(z.string().length(44).optional()),
+        private_key: emptyToNull(wgKeySchema.optional()),
+        public_key: emptyToNull(wgKeySchema.optional()),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -39,12 +38,12 @@ export const siteRouter = createTRPCRouter({
 
       if (input.private_key) {
         private_key = input.private_key;
-        public_key = await execShellCommand(`echo "${private_key}" | wg pubkey`);
+        public_key = await wgPubkey(private_key);
       } else if (input.public_key) {
         public_key = input.public_key;
       } else {
-        private_key = await execShellCommand("wg genkey");
-        public_key = await execShellCommand(`echo "${private_key}" | wg pubkey`);
+        private_key = await wgGenkey();
+        public_key = await wgPubkey(private_key);
       }
 
       return ctx.db.$transaction(async (tx) => {
@@ -317,9 +316,15 @@ export const siteRouter = createTRPCRouter({
 
       try {
         // Test SSH connection with a simple command
-        const result = await execShellCommand(
-          `ssh -o ConnectTimeout=10 -o BatchMode=yes ${site.hostname} 'echo "SSH connection successful"'`,
-        );
+        const result = await runCommand("ssh", [
+          "-o",
+          "ConnectTimeout=10",
+          "-o",
+          "BatchMode=yes",
+          "--",
+          site.hostname,
+          "echo 'SSH connection successful'",
+        ]);
         return { message: result.trim(), success: true };
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
@@ -329,12 +334,12 @@ export const siteRouter = createTRPCRouter({
   update: protectedProcedure
     .input(
       z.object({
-        config_path: z.string().optional(),
+        config_path: configPathSchema.optional(),
 
         dns: emptyToNull(z.union([z.ipv4().optional(), z.ipv6().optional()])),
         dns_pihole: emptyToNull(z.union([z.ipv4().optional(), z.ipv6().optional()])),
         endpointAddress: z.union([z.ipv4(), z.ipv6()]).or(z.string()).optional(),
-        hostname: emptyToNull(z.string().optional()),
+        hostname: emptyToNull(sshHostnameSchema.optional()),
         id: z.number(),
         listenPort: z.number().min(1024).max(65_535).optional(),
         localAddresses: z.string().optional(),
@@ -342,9 +347,9 @@ export const siteRouter = createTRPCRouter({
         name: z.string().optional(),
         postDown: z.string().optional(),
         postUp: z.string().optional(),
-        private_key: emptyToNull(z.string().length(44).optional()),
+        private_key: emptyToNull(wgKeySchema.optional()),
 
-        public_key: emptyToNull(z.string().length(44).optional()),
+        public_key: emptyToNull(wgKeySchema.optional()),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -369,13 +374,13 @@ export const siteRouter = createTRPCRouter({
 
       if (private_key) {
         data.privateKey = private_key;
-        data.publicKey = await execShellCommand(`echo "${private_key}" | wg pubkey`);
+        data.publicKey = await wgPubkey(private_key);
       } else if (public_key) {
         data.privateKey = "";
         data.publicKey = public_key;
       } else {
-        data.privateKey = await execShellCommand("wg genkey");
-        data.publicKey = await execShellCommand(`echo "${data.privateKey}" | wg pubkey`);
+        data.privateKey = await wgGenkey();
+        data.publicKey = await wgPubkey(data.privateKey);
       }
 
       return ctx.db.$transaction(async (tx) => {
@@ -442,7 +447,7 @@ async function getConfigFromDisk(configPath: string) {
  */
 async function getCurrentConfig(site: { configPath: string; hostname: null | string }) {
   const raw = await (site.hostname
-    ? execShellCommand(`ssh -o ConnectTimeout=10 ${site.hostname} 'sudo cat ${site.configPath}'`)
+    ? runCommand("ssh", ["-o", "ConnectTimeout=10", "--", site.hostname, `sudo cat ${shellQuote(site.configPath)}`])
     : getConfigFromDisk(site.configPath));
   const currentConfig = raw.trim();
   const hash = compute_hash(currentConfig);
@@ -515,42 +520,19 @@ async function writeLocalConfig(configPath: string, config: string) {
 }
 
 async function writeRemoteConfig(hostname: string, configPath: string, config: string) {
-  // Create a unique temporary directory for this operation
-  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "wg-config-"));
-  const tempFile = path.join(tempDir, "config.conf");
+  // One ssh connection; the config is streamed over stdin into a private remote temp file.
+  // All dynamic values are passed as argv (no local shell) and shell-quoted for the remote shell.
+  const target = shellQuote(configPath);
+  const remoteScript = [
+    "set -e",
+    "umask 077",
+    "tmp=$(mktemp)",
+    "trap 'rm -f \"$tmp\"' EXIT",
+    'cat > "$tmp"',
+    `if sudo test -f ${target}; then sudo cp ${target} ${shellQuote(`${configPath}.bak`)} || true; fi`,
+    `sudo cp "$tmp" ${target}`,
+    `sudo chmod 600 ${target}`,
+  ].join("; ");
 
-  try {
-    // Write config to local temp file
-    await fs.promises.writeFile(tempFile, config, { encoding: "utf8", mode: 0o600 });
-
-    // Use a single SSH command to:
-    // 1. Backup existing config (if it exists)
-    // 2. Copy new config from temp file
-    // 3. Set proper permissions
-    // 4. Clean up temp file
-    const sshScript = `
-      # Backup existing config if it exists
-      if [ -f "${configPath}" ]; then
-        sudo cp "${configPath}" "${configPath}.bak" 2>/dev/null || true
-      fi
-
-      # Copy new config and set permissions
-      sudo cp /tmp/wg-remote-config.conf "${configPath}" && \\
-      sudo chmod 600 "${configPath}" && \\
-      rm -f /tmp/wg-remote-config.conf
-    `.trim();
-
-    // Transfer file via SCP then execute script via SSH (two separate connections)
-    await execShellCommand(
-      `scp -o ConnectTimeout=10 "${tempFile}" "${hostname}:/tmp/wg-remote-config.conf" && ` +
-        `ssh -o ConnectTimeout=10 "${hostname}" '${sshScript}'`,
-    );
-  } finally {
-    // Clean up local temp file and directory
-    try {
-      await fs.promises.rm(tempDir, { force: true, recursive: true });
-    } catch {
-      // Ignore cleanup errors
-    }
-  }
+  await runCommand("ssh", ["-o", "ConnectTimeout=10", "--", hostname, remoteScript], { input: config });
 }

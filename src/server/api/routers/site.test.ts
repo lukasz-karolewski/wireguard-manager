@@ -1,14 +1,27 @@
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { TrpcContext } from "~/server/api/trpc";
 
+import { runCommand, wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
 import { siteRouter } from "./site";
 
 vi.mock("server-only", () => ({}));
 vi.mock("~/auth", () => ({ auth: {} }));
 vi.mock("~/server/db", () => ({ db: {} }));
-vi.mock("~/server/utils/execShellCommand", () => ({ execShellCommand: vi.fn() }));
+vi.mock("~/server/utils/execShellCommand", () => ({
+  runCommand: vi.fn(),
+  shellQuote: (v: string) => `'${v}'`,
+  wgGenkey: vi.fn(),
+  wgPubkey: vi.fn(),
+}));
 
-const PUBLIC_KEY = "a".repeat(44);
+// Real-format WireGuard keys (generated with `wg genkey | wg pubkey`)
+const PRIVATE_KEY = "2MFTeIfiwt1UdMfPpkFPZPayaXnJpEG8EZ2M6GKeaGE=";
+const PUBLIC_KEY = "ewGJcV0JRgH3IZ1DBo7gpNETPA0WEuOAzSVaT86iMDE=";
+const MALICIOUS_KEY = `";touch /tmp/x;echo "`.padEnd(44, "a");
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 function createCaller(db: Record<string, unknown>) {
   const ctx = { db, headers: new Headers(), session: { user: { id: "user-1" } } };
@@ -83,5 +96,59 @@ describe("siteRouter", () => {
       expect.objectContaining({ assignedNetwork: "172.16.1.0/24", id: 1, isDefault: false, name: "Site 1" }),
       expect.objectContaining({ assignedNetwork: "172.16.2.0/24", id: 2, isDefault: true, name: "Site 2" }),
     ]);
+  });
+
+  describe("input validation", () => {
+    const base = { endpointAddress: "172.16.0.1", id: 1, name: "Site 1" };
+    const dbWithoutAccess = { $transaction: vi.fn() };
+
+    function expectNoCommandsOrWrites() {
+      expect(wgPubkey).not.toHaveBeenCalled();
+      expect(wgGenkey).not.toHaveBeenCalled();
+      expect(runCommand).not.toHaveBeenCalled();
+      expect(dbWithoutAccess.$transaction).not.toHaveBeenCalled();
+    }
+
+    test.each([
+      ["create", "private_key", MALICIOUS_KEY],
+      ["update", "private_key", MALICIOUS_KEY],
+      ["create", "public_key", MALICIOUS_KEY],
+      ["update", "public_key", MALICIOUS_KEY],
+      ["create", "hostname", "-oProxyCommand=id"],
+      ["update", "hostname", "-oProxyCommand=id"],
+      ["create", "hostname", "host;id"],
+      ["update", "hostname", "$(id)"],
+      ["create", "config_path", '/etc/wg0.conf"; id; echo "'],
+      ["update", "config_path", "/etc/wireguard/a b.conf"],
+      ["create", "config_path", "relative/wg0.conf"],
+      ["update", "config_path", "/etc/wg0.conf;id"],
+    ] as const)("%s rejects malicious %s", async (procedure, field, value) => {
+      const caller = createCaller(dbWithoutAccess);
+      const input = { ...base, [field]: value };
+
+      await expect(caller[procedure](input)).rejects.toThrow();
+      expectNoCommandsOrWrites();
+    });
+
+    test("create passes a valid private key to wgPubkey via the helper, not a shell", async () => {
+      vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
+      const tx = {
+        auditLog: { create: vi.fn().mockResolvedValue({}) },
+        site: { create: vi.fn().mockResolvedValue({ id: 1 }) },
+        user: { update: vi.fn() },
+      };
+      const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
+
+      await createCaller(db).create({ ...base, hostname: "user@host.example.com", private_key: PRIVATE_KEY });
+
+      expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
+      expect(tx.site.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          hostname: "user@host.example.com",
+          privateKey: PRIVATE_KEY,
+          publicKey: PUBLIC_KEY,
+        }),
+      });
+    });
   });
 });
