@@ -55,6 +55,38 @@ describe("runCommand", () => {
     expect(error).toBeInstanceOf(ShellCommandError);
     expect((error as Error).message).toContain("exceeded limit");
   });
+
+  describe("timeout", () => {
+    test("kills a long-running command and rejects with a timeout error", async () => {
+      const start = Date.now();
+
+      const error = await runCommand("sleep", ["5"], { timeoutMs: 100 }).catch((e: unknown) => e);
+
+      expect(Date.now() - start).toBeLessThan(3000);
+      expect(error).toBeInstanceOf(ShellCommandError);
+      expect((error as ShellCommandError).message).toContain("timed out after 100ms");
+      expect((error as ShellCommandError).code).toBeNull();
+    });
+
+    test("resolves normally when the command finishes within the timeout", async () => {
+      await expect(runCommand("echo", ["fast"], { timeoutMs: 5000 })).resolves.toBe("fast");
+    });
+
+    test("does not reject later once the command has completed", async () => {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on("unhandledRejection", onUnhandled);
+
+      try {
+        await expect(runCommand("echo", ["done"], { timeoutMs: 100 })).resolves.toBe("done");
+        await new Promise((resolve) => setTimeout(resolve, 250));
+
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off("unhandledRejection", onUnhandled);
+      }
+    });
+  });
 });
 
 describe("shellQuote", () => {

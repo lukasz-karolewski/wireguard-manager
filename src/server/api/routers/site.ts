@@ -449,7 +449,15 @@ async function getConfigFromDisk(configPath: string) {
  */
 async function getCurrentConfig(site: { configPath: string; hostname: null | string }) {
   const raw = await (site.hostname
-    ? runCommand("ssh", ["-o", "ConnectTimeout=10", "--", site.hostname, `sudo cat ${shellQuote(site.configPath)}`])
+    ? runCommand("ssh", [
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "BatchMode=yes",
+        "--",
+        site.hostname,
+        `sudo cat ${shellQuote(site.configPath)}`,
+      ])
     : getConfigFromDisk(site.configPath));
   const currentConfig = raw.trim();
   const hash = compute_hash(currentConfig);
@@ -536,5 +544,7 @@ async function writeRemoteConfig(hostname: string, configPath: string, config: s
     `sudo chmod 600 ${target}`,
   ].join("; ");
 
-  await runCommand("ssh", ["-o", "ConnectTimeout=10", "--", hostname, remoteScript], { input: config });
+  await runCommand("ssh", ["-o", "ConnectTimeout=10", "-o", "BatchMode=yes", "--", hostname, remoteScript], {
+    input: config,
+  });
 }

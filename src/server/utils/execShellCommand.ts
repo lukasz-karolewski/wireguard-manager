@@ -23,10 +23,13 @@ export class ShellCommandError extends Error {
 }
 
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 interface RunCommandOptions {
   /** Data written to the child's stdin (e.g. secrets — never put them in argv). */
   input?: string;
+  /** Kill the process and reject after this many ms. Defaults to 60s. */
+  timeoutMs?: number;
 }
 
 /**
@@ -42,7 +45,14 @@ export function runCommand(file: string, args: readonly string[] = [], options: 
     let outputBytes = 0;
     let settled = false;
 
+    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      fail(`Command timed out after ${timeoutMs}ms: ${file}`, null);
+    }, timeoutMs);
+
     const fail = (message: string, code: null | number) => {
+      clearTimeout(timer);
       if (settled) return;
       settled = true;
       const tail = (input: string) => input.trim().split("\n").slice(-10).join("\n");
@@ -72,6 +82,7 @@ export function runCommand(file: string, args: readonly string[] = [], options: 
     child.stderr.on("data", (chunk: Buffer) => collect(chunk, "stderr"));
     child.on("error", (error) => fail(`Failed to start command ${file}: ${error.message}`, null));
     child.on("close", (code) => {
+      clearTimeout(timer);
       if (code !== 0) {
         fail(`Command failed${code === null ? "" : ` (code ${code})`}: ${file}`, code);
         return;
