@@ -19,7 +19,7 @@ Setup has 2 main steps:
 
 1. deploy and configure wireguard-manager on local server using docker compose
 2. configure routing (enable packet forwarding, adjust firewall, add static routes on router)
-3. (optional) Configure remote sites (create user, setup sshd, configure routing, deploy config)
+3. (optional) Configure remote sites (ssh key, restricted sudo rule, routing)
 
 ### Step 1 - deploy and configure wireguard-manager
 
@@ -97,7 +97,7 @@ key-based auth must work without a passphrase, the remote host key must already 
 `known_hosts` (e.g. run `ssh username@remote-host true` once from inside the container), and the sudo rules
 below must be `NOPASSWD`.
 
-#### Option 1 - Use existing user with sudo permissions
+#### Use a user with restricted sudo permissions
 
 1. Generate SSH key pair and copy to remote host:
 
@@ -116,40 +116,6 @@ sudo visudo
 
 ```
 username ALL=(root:root) NOPASSWD: /bin/cp /etc/wireguard/*.conf /etc/wireguard/*.conf.bak, /bin/cp /tmp/wg-remote-config.conf /etc/wireguard/*.conf, /bin/chmod 600 /etc/wireguard/*.conf, /bin/cat /etc/wireguard/*.conf, /usr/bin/cat /etc/wireguard/*.conf
-```
-
-#### Option 2 - Create dedicated limited user
-
-1. Create dedicated user for config deployment:
-
-```bash
-sudo adduser wg-deploy
-su - wg-deploy
-ssh-keygen -t rsa
-ssh-copy-id wg-deploy@remote-host
-```
-
-2. On the remote host, restrict user to config deployment only:
-
-```bash
-sudo nano /etc/ssh/sshd_config
-```
-
-Add these lines:
-
-```
-Match User wg-deploy
-    ForceCommand /bin/bash -c 'while read line; do eval "$line"; done'
-    PermitTTY no
-    X11Forwarding no
-    AllowAgentForwarding no
-    AllowTcpForwarding no
-```
-
-3. Restart SSH service:
-
-```bash
-sudo systemctl restart sshd
 ```
 
 ## Security model
