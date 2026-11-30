@@ -14,10 +14,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Ensure tag is on dev
+      - name: Ensure tag is on master
         run: |
-          git fetch origin dev
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/dev
+          git fetch origin master
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master
 
   prepare:
     needs: validate-tag

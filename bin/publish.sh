@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-release_branch="dev"
+release_branch="master"
 
 git remote get-url origin >/dev/null
 git update-index -q --refresh
