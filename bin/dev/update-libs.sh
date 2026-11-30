@@ -8,11 +8,6 @@ WORKSPACE_ROOT="${WORKSPACE_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." &&
 cd "$WORKSPACE_ROOT"
 
 (
-    npm install -g @anthropic-ai/claude-code @google/gemini-cli @github/copilot @openai/codex @biomejs/biome
-) &
-NPM_PID=$!
-
-(
     npm update
 ) &
 APP_PID=$!
@@ -23,6 +18,8 @@ APP_PID=$!
 SKILLS_PID=$!
 
 echo "Waiting for updates to complete..."
-wait $NPM_PID && echo "✓ Global npm tools updated"
 wait $APP_PID && echo "✓ App dependencies updated"
 wait $SKILLS_PID && echo "✓ Skills updated"
+
+echo "Migrating biome config..."
+(cd "$WORKSPACE_ROOT" && npx biome migrate --write) && echo "✓ Biome migrated"
