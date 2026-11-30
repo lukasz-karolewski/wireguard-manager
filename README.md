@@ -92,6 +92,11 @@ That's it! Now whenever the wg0.conf file changes, the WireGuard service will be
 
 Configure SSH access to remote sites to allow automatic WireGuard config deployment.
 
+wireguard-manager runs `ssh` non-interactively (`BatchMode=yes`) and `sudo -n`, so it never waits for a prompt:
+key-based auth must work without a passphrase, the remote host key must already be in the container's
+`known_hosts` (e.g. run `ssh username@remote-host true` once from inside the container), and the sudo rules
+below must be `NOPASSWD`.
+
 #### Option 1 - Use existing user with sudo permissions
 
 1. Generate SSH key pair and copy to remote host:
@@ -146,6 +151,21 @@ Match User wg-deploy
 ```bash
 sudo systemctl restart sshd
 ```
+
+## Security model
+
+wireguard-manager has no roles: **every signed-in user has full administrative control**, and that extends to
+the hosts it manages.
+
+- A site's `PostUp` / `PostDown` values are written into the generated config and executed as root by
+  `wg-quick` on that host. Anyone who can sign in can therefore run arbitrary commands as root on every
+  WireGuard host, local or remote. This is intentional (it is how WireGuard hooks work), so only grant
+  sign-in access to people you would trust with root on those hosts.
+- Site and client private keys are stored in the SQLite database (`prod.db`); protect and back it up
+  accordingly.
+- The container holds the SSH key used to reach remote sites. The restricted sudoers rule in Step 3 limits
+  what that key can run directly, but because it can deploy configs (including `PostUp`), treat it as
+  root-equivalent on every remote host.
 
 ## Persistance/backup
 
