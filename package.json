@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "@better-auth/prisma-adapter": "^1.7.26",
+    "@better-auth/prisma-adapter": "^1.7.28",
     "@ebay/nice-modal-react": "^1.2.13",
     "@headlessui/react": "^2.2.10",
     "@heroicons/react": "^2.2.0",
@@ -8,15 +8,15 @@
     "@prisma/client": "^7.10.1",
     "@t3-oss/env-nextjs": "^0.13.11",
     "@tailwindcss/postcss": "^4.3.5",
-    "@tanstack/react-query": "^5.108.1",
-    "@tanstack/react-query-devtools": "^5.108.1",
-    "@trpc/client": "^11.29.5",
-    "@trpc/next": "^11.29.5",
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-query-devtools": "^5.108.4",
+    "@trpc/client": "^11.31.6",
+    "@trpc/next": "^11.31.6",
     "@trpc/react-query": "^11.5.0",
     "@trpc/server": "^11.5.0",
     "archiver": "^8.0.0",
     "await-exec": "^0.1.2",
-    "better-auth": "^1.7.26",
+    "better-auth": "^1.7.28",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "diff": "^9.0.0",
@@ -31,13 +31,13 @@
     "react-hook-form": "^7.92.0",
     "react-hot-toast": "^2.6.1",
     "server-only": "^0.0.1",
-    "superjson": "^2.2.2",
+    "superjson": "^2.2.7",
     "tailwindcss": "^4.1.12",
     "typescript": "^7.0.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
+    "@biomejs/biome": "^2.6.9",
     "@next/bundle-analyzer": "16.4.6",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
@@ -47,9 +47,9 @@
     "@types/dotenv": "^8.2.3",
     "@types/jest": "^30.0.0",
     "@types/lodash": "^4.17.27",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/qrcode.react": "^3.0.0",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "globals": "^17.14.0",
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
@@ -57,7 +57,7 @@
   },
   "name": "wireguard-manager",
   "overrides": {
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "readdir-glob": {
       "minimatch": "^11.0.5"
     }
