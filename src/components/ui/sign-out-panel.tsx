@@ -27,5 +27,5 @@ export function SignOutPanel() {
     };
   }, [router]);
 
-  return <p className="text-sm text-gray-600">Signing out...</p>;
+  return <p className="text-label text-ink-muted">Signing you out…</p>;
 }

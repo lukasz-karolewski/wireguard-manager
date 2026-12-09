@@ -23,7 +23,7 @@ export const GlobalSettingsForm: FC<GlobalSettingsFormProps> = ({ settings }) =>
     },
     onSuccess: () => {
       router.refresh();
-      toast.success("saved");
+      toast.success("Saved");
     },
   });
 
@@ -37,14 +37,19 @@ export const GlobalSettingsForm: FC<GlobalSettingsFormProps> = ({ settings }) =>
         }
         mutate({ value: wgNetwork });
       }}
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-6"
     >
-      <FormField help="/16 network for all sites, each site will get a /24" label="Wireguard network">
-        <Input defaultValue={settings.wg_network} id="wg_network" name="wg_network" type="text" />
+      <FormField
+        help="A /16 network shared by all sites. Each site gets a /24 from it, e.g. 10.10.0.0/16"
+        label="WireGuard network"
+      >
+        <Input className="font-mono" defaultValue={settings.wg_network} id="wg_network" name="wg_network" type="text" />
       </FormField>
-      <Button disabled={isPosting} type="submit">
-        Save
-      </Button>
+      <div className="flex justify-end">
+        <Button disabled={isPosting} type="submit">
+          {isPosting ? "Saving…" : "Save"}
+        </Button>
+      </div>
     </form>
   );
 };

@@ -1,6 +1,7 @@
 "use client";
 
 import NiceModal from "@ebay/nice-modal-react";
+import { PlusIcon } from "@heroicons/react/24/outline";
 import { useRouter } from "next/navigation";
 import type { FC } from "react";
 
@@ -16,5 +17,10 @@ export const AddSiteButton: FC = () => {
     router.refresh();
   }
 
-  return <Button onClick={showAddSiteModal}>Add</Button>;
+  return (
+    <Button onClick={showAddSiteModal}>
+      <PlusIcon />
+      Add site
+    </Button>
+  );
 };

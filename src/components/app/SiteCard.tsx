@@ -1,8 +1,9 @@
-import { clsx } from "clsx";
 import type { FC, ReactNode } from "react";
 
 import Accordion from "~/components/ui/accordion";
+import { Badge } from "~/components/ui/badge";
 import { StatusIndicator } from "~/components/ui/status-indicator";
+import { cn } from "~/lib/cn";
 
 interface SiteCardProps {
   actions?: ReactNode;
@@ -19,38 +20,21 @@ interface SiteCardProps {
 
 export const SiteCard: FC<SiteCardProps> = ({ actions, children, isActive, isInitiallyOpen = false, site }) => {
   return (
-    <div
-      className={clsx("rounded-xl border transition-all duration-200 ease-out overflow-hidden", {
-        "border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50 shadow-sm": isActive && site.isDefault,
-        "border-gray-200 bg-gray-50/50 shadow-sm opacity-75": !isActive,
-        "border-gray-200 bg-white shadow-sm": isActive && !site.isDefault,
-      })}
-    >
+    <div className="overflow-hidden rounded-lg border border-border bg-surface-1 shadow-sm">
       <StatusIndicator type={isActive ? (site.isDefault ? "default" : "active") : "inactive"} />
 
       <Accordion
         actions={actions}
-        className="border-0 bg-transparent"
         header={
-          <div className="flex items-center gap-3">
-            <div>
-              <h3
-                className={clsx("font-semibold", {
-                  "text-gray-700": !isActive,
-                  "text-gray-900": isActive,
-                })}
-              >
-                {site.name}
-              </h3>
-              <p
-                className={clsx("text-sm", {
-                  "text-gray-500": !isActive,
-                  "text-gray-600": isActive,
-                })}
-              >
-                {isActive ? `Endpoint: ${site.endpointAddress}` : "Inactive"}
-              </p>
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className={cn("truncate", { "text-ink-muted": !isActive })}>{site.name}</h3>
+              {site.isDefault && <Badge variant="accent">Default</Badge>}
+              {!isActive && <Badge variant="neutral">Not added</Badge>}
             </div>
+            <p className="mt-0.5 truncate text-caption text-ink-muted">
+              Endpoint <span className="font-mono">{site.endpointAddress}</span>
+            </p>
           </div>
         }
         isInitiallyOpen={isInitiallyOpen}

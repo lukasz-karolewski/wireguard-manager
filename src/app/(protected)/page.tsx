@@ -26,14 +26,13 @@ const ClientListPage: FC<ClientListPageProps> = async ({ searchParams }) => {
 
   return (
     <>
-      <PageHeader title="Clients">
-        <div className="ml-auto flex items-center gap-2">
-          <ClientFilter />
-        </div>
-        <div className="basis-full md:basis-0 flex items-center gap-2">
-          <ClientSearch defaultValue={searchValue} />
-          <AddClientButton />
-        </div>
+      <PageHeader
+        description={`${clients.length} ${clients.length === 1 ? "client" : "clients"}${showOnlyMineValue ? " owned by you" : ""}`}
+        title="Clients"
+      >
+        <ClientFilter />
+        <ClientSearch defaultValue={searchValue} />
+        <AddClientButton />
       </PageHeader>
 
       <ClientGrid clients={clients} defaultSite={defaultSite} />

@@ -1,13 +1,14 @@
 "use client";
 
 import NiceModal from "@ebay/nice-modal-react";
-import { DocumentArrowDownIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon } from "@heroicons/react/24/outline";
 import { useRouter } from "next/navigation";
 import { type FC, useState } from "react";
 
 import { api } from "~/trpc/react";
 import type { RouterOutputs } from "~/trpc/shared";
 import { downloadAllConfigsForSite, formatDateWithTime } from "~/utils";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { InfoCard } from "../ui/info-card";
 import PageHeader from "../ui/page-header";
@@ -42,7 +43,18 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
 
   return (
     <>
-      <PageHeader parent="Clients" parentHref="/" title={clientData.client.name}>
+      <PageHeader
+        description={
+          clientData.client.enabled ? (
+            `Owned by ${clientData.client.owner.name ?? clientData.client.owner.email}`
+          ) : (
+            <Badge variant="neutral">Disabled</Badge>
+          )
+        }
+        parent="Clients"
+        parentHref="/"
+        title={clientData.client.name}
+      >
         {clientData.client.enabled && (
           <Button
             className="hidden md:block"
@@ -63,7 +75,7 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
             onClick={() => {
               disableClient({ id: clientData.client.id });
             }}
-            variant="ghost"
+            variant="secondary"
           >
             Disable
           </Button>
@@ -89,11 +101,11 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
               value: formatDateWithTime(clientData.client.createdAt),
             },
             {
-              label: "Created By",
+              label: "Created by",
               value: `${clientData.client.createdBy.name} (${clientData.client.createdBy.email})`,
             },
             {
-              label: "Last Updated",
+              label: "Last updated",
               value: formatDateWithTime(clientData.client.updatedAt),
             },
           ]}
@@ -101,8 +113,8 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
       </div>
 
       {clientData.client.enabled && (
-        <div className="flex flex-col gap-6">
-          <h3 className="text-lg font-medium text-gray-900">Sites</h3>
+        <div className="flex flex-col gap-4">
+          <h2>Sites</h2>
           {[...sites]
             .sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1))
             .map((site) => {
@@ -119,7 +131,7 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
                         size="sm"
                         variant="ghost"
                       >
-                        <DocumentArrowDownIcon className="ml-1 size-4" />
+                        <ArrowDownTrayIcon />
                         <span className="hidden sm:inline">Download configs</span>
                       </Button>
                       <Button
@@ -127,10 +139,10 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
                           removeFromSite({ clientId: clientData.client.id, siteId: site.id });
                         }}
                         size="sm"
-                        variant="secondary"
+                        variant="ghost"
                       >
-                        <span className="hidden sm:inline">Disable</span>
-                        <span className="sm:hidden">×</span>
+                        <span className="hidden sm:inline">Remove from site</span>
+                        <span className="sm:hidden">Remove</span>
                       </Button>
                     </div>
                   }
@@ -145,12 +157,11 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
                 <SiteCard
                   actions={
                     <Button
-                      className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 font-medium"
                       onClick={() => {
                         addToSite({ clientId: clientData.client.id, siteId: site.id });
                       }}
                       size="sm"
-                      variant="ghost"
+                      variant="secondary"
                     >
                       Add to site
                     </Button>

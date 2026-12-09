@@ -3,6 +3,8 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 
+import { cn } from "~/lib/cn";
+
 export function ClientFilter() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -24,32 +26,35 @@ export function ClientFilter() {
     [router, searchParams],
   );
 
+  const option = (active: boolean) =>
+    cn(
+      "h-[30px] rounded-[7px] px-3 text-label font-medium transition-colors duration-150",
+      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+      active ? "bg-surface-1 text-ink shadow-sm" : "text-ink-muted hover:text-ink",
+    );
+
   return (
-    <div className="flex items-center space-x-3">
-      <div className="flex rounded-md border bg-gray-50">
-        <button
-          className={`px-3 py-2 font-medium transition-colors ${
-            showOnlyMine ? "bg-blue-500 text-white" : "text-gray-700 hover:bg-gray-100"
-          } rounded-l-md border-r`}
-          onClick={() => {
-            updateFilter(true);
-          }}
-          type="button"
-        >
-          My Clients
-        </button>
-        <button
-          className={`px-3 py-2 font-medium transition-colors ${
-            showOnlyMine ? "text-gray-700 hover:bg-gray-100" : "bg-blue-500 text-white"
-          } rounded-r-md`}
-          onClick={() => {
-            updateFilter(false);
-          }}
-          type="button"
-        >
-          All Clients
-        </button>
-      </div>
+    <div aria-label="Filter clients" className="inline-flex rounded-md bg-surface-2 p-[3px]" role="group">
+      <button
+        aria-pressed={showOnlyMine}
+        className={option(showOnlyMine)}
+        onClick={() => {
+          updateFilter(true);
+        }}
+        type="button"
+      >
+        My clients
+      </button>
+      <button
+        aria-pressed={!showOnlyMine}
+        className={option(!showOnlyMine)}
+        onClick={() => {
+          updateFilter(false);
+        }}
+        type="button"
+      >
+        All clients
+      </button>
     </div>
   );
 }

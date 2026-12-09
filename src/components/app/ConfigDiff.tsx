@@ -61,28 +61,31 @@ export const ConfigDiff: FC<ConfigDiffProps> = ({
   // Local toggle: whether to include unchanged lines (default from prop)
   const [includeUnchanged, setIncludeUnchanged] = useState<boolean>(showUnchanged);
 
+  const option = (active: boolean) =>
+    clsx(
+      "rounded-sm px-2 py-0.5 font-medium transition-colors duration-150",
+      "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+      active ? "bg-surface-1 text-ink shadow-sm" : "text-ink-muted hover:text-ink",
+    );
+
   return (
-    <div className="overflow-hidden rounded-md border">
-      <div className="flex items-center justify-between border-b bg-gray-50 px-3 py-2 text-xs text-gray-500">
-        <div>
-          Inline diff: {leftLabel} → {rightLabel}
+    <div className="overflow-hidden rounded-md border border-border bg-surface-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-2 px-3 py-2 text-caption text-ink-muted">
+        <div className="min-w-0">
+          {leftLabel} → {rightLabel}
         </div>
-        <div className="inline-flex items-center gap-1">
+        <div aria-label="Lines to show" className="inline-flex items-center gap-0.5" role="group">
           <button
-            className={clsx(
-              "rounded px-2 py-1",
-              !includeUnchanged ? "bg-blue-600 text-white" : "hover:bg-gray-200 text-gray-700",
-            )}
+            aria-pressed={!includeUnchanged}
+            className={option(!includeUnchanged)}
             onClick={() => setIncludeUnchanged(false)}
             type="button"
           >
             Only changes
           </button>
           <button
-            className={clsx(
-              "rounded px-2 py-1",
-              includeUnchanged ? "bg-blue-600 text-white" : "hover:bg-gray-200 text-gray-700",
-            )}
+            aria-pressed={includeUnchanged}
+            className={option(includeUnchanged)}
             onClick={() => setIncludeUnchanged(true)}
             type="button"
           >
@@ -90,24 +93,28 @@ export const ConfigDiff: FC<ConfigDiffProps> = ({
           </button>
         </div>
       </div>
-      <div className="font-mono text-sm">
+      <div className="py-1 font-mono text-caption leading-5">
         {!includeUnchanged && !hasChanges ? (
-          <div className="px-3 py-2 text-gray-500">No changes</div>
+          <div className="px-3 py-1 font-sans text-label text-ink-muted">No changes</div>
         ) : (
           keyedParts.map(({ key, lines, part, symbol }) => {
             if (!includeUnchanged && !(part.added || part.removed)) {
               return null;
             }
 
-            const cls = clsx("whitespace-pre-wrap px-3 py-0.5", {
-              "bg-green-50 text-green-700": part.added,
-              "bg-red-50 text-red-700": part.removed,
+            const cls = clsx("flex whitespace-pre-wrap px-3", {
+              "bg-accent-soft text-accent": part.added,
+              "bg-danger/10 text-danger": part.removed,
+              "text-ink-muted": !part.added && !part.removed,
             });
 
             return lines.map(({ key: lineKey, line }) => (
               <div className={cls} key={`${key}:${lineKey}`}>
-                <span className="mr-2 opacity-60 select-none">{symbol}</span>
-                <span>{line}</span>
+                <span aria-hidden="true" className="w-4 shrink-0 opacity-70 select-none">
+                  {symbol === "-" ? "−" : symbol}
+                </span>
+                <span className="sr-only">{part.added ? "Added: " : part.removed ? "Removed: " : ""}</span>
+                <span className="min-w-0">{line}</span>
               </div>
             ));
           })

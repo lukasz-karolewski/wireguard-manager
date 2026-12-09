@@ -8,7 +8,10 @@ export default async function SiteListPage() {
 
   return (
     <>
-      <PageHeader title={`Sites`}>
+      <PageHeader
+        description={`${sites.length} ${sites.length === 1 ? "site" : "sites"} · the WireGuard endpoints your clients connect to`}
+        title="Sites"
+      >
         <AddSiteButton />
       </PageHeader>
 

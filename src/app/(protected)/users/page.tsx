@@ -7,10 +7,8 @@ const UserPage: React.FC = async () => {
 
   return (
     <>
-      <PageHeader title="Users" />
-      <div className="container">
-        <UserGrid users={users} />
-      </div>
+      <PageHeader description={`${users.length} ${users.length === 1 ? "user" : "users"}`} title="Users" />
+      <UserGrid users={users} />
     </>
   );
 };

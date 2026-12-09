@@ -1,12 +1,13 @@
 "use client";
 
-import { DocumentArrowDownIcon } from "@heroicons/react/24/outline";
-import { clsx } from "clsx";
+import { ArrowDownTrayIcon } from "@heroicons/react/24/outline";
 import type { FC } from "react";
+
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import Link from "~/components/ui/link";
 import { StatusIndicator } from "~/components/ui/status-indicator";
+import { cn } from "~/lib/cn";
 import type { RouterOutputs } from "~/trpc/shared";
 import { downloadAllConfigsForSite } from "~/utils";
 
@@ -26,43 +27,40 @@ export const ClientItem: FC<React.PropsWithChildren<ClientConfigProps>> = ({ cli
   };
 
   return (
-    <div className="group relative w-full min-w-0">
-      <Link className="block w-full cursor-pointer" href={`/clients/${client.id}#${client.name}`} key={client.name}>
-        <div
-          className={clsx("relative w-full overflow-hidden rounded-xl border transition-all duration-200 ease-out", {
-            "border-gray-100 bg-gray-50/50 opacity-75": !client.enabled,
-            "border-gray-200 bg-white shadow-sm hover:shadow-md hover:border-gray-300": client.enabled,
-          })}
-        >
-          {/* Status indicator */}
-          <StatusIndicator type={client.enabled ? "active" : "inactive"} />
+    <Link
+      activeClassName=""
+      className={cn(
+        "group block h-full overflow-hidden rounded-lg border border-border bg-surface-1 shadow-sm transition-colors duration-150",
+        "hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+      )}
+      href={`/clients/${client.id}#${client.name}`}
+    >
+      <StatusIndicator type={client.enabled ? "active" : "inactive"} />
 
-          <div className="p-6">
-            <div className="flex items-start">
-              <div className="flex-1">
-                <div className="mb-2 flex items-center gap-2">
-                  <h3 className="truncate font-semibold text-gray-900">{client.name}</h3>
-                  {!client.enabled && <Badge variant="disabled">Disabled</Badge>}
-                </div>
-                <p className="truncate text-sm text-gray-600">
-                  {client.owner.name ?? client.owner.email ?? "Unknown owner"}
-                </p>
-              </div>
-
-              {client.enabled && defaultSite && (
-                <Button
-                  onClick={handleDownload}
-                  size="icon"
-                  title={`Download configs for site "${defaultSite.name}"`}
-                  variant="ghost"
-                >
-                  <DocumentArrowDownIcon className="h-5 w-5" />
-                </Button>
-              )}
-            </div>
-          </div>
+      <div className="flex h-full flex-col p-5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className={cn("truncate", { "text-ink-muted": !client.enabled })}>{client.name}</h3>
+          {!client.enabled && <Badge variant="neutral">Disabled</Badge>}
         </div>
-      </Link>
-    </div>
+        <p className="mt-1 truncate text-caption text-ink-muted">
+          {client.owner.name ?? client.owner.email ?? "Unknown owner"}
+          {defaultSite && ` · Default site: ${defaultSite.name}`}
+        </p>
+
+        {client.enabled && defaultSite && (
+          <div className="mt-4">
+            <Button
+              onClick={handleDownload}
+              size="sm"
+              title={`Download configs for site "${defaultSite.name}"`}
+              variant="secondary"
+            >
+              <ArrowDownTrayIcon />
+              Download config
+            </Button>
+          </div>
+        )}
+      </div>
+    </Link>
   );
 };

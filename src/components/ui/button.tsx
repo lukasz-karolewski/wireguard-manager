@@ -1,9 +1,16 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { clsx } from "clsx";
 import type { ButtonHTMLAttributes, FC } from "react";
 
-const buttonVariants = cva(
-  "inline-flex items-center justify-center rounded-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+import { cn } from "~/lib/cn";
+
+export const buttonVariants = cva(
+  [
+    "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-transparent font-medium",
+    "transition-colors duration-150",
+    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+    "disabled:pointer-events-none disabled:opacity-50",
+    "[&_svg]:size-4 [&_svg]:shrink-0",
+  ],
   {
     defaultVariants: {
       size: "default",
@@ -11,19 +18,24 @@ const buttonVariants = cva(
     },
     variants: {
       size: {
-        default: "h-10 px-4 py-2",
-        icon: "size-10",
-        inline: "p-0",
-        lg: "h-12 px-8 text-lg",
-        sm: "h-6 px-2 text-sm",
+        default: "h-9 px-4 text-label",
+        icon: "size-9",
+        "icon-sm": "size-[30px]",
+        inline: "h-auto p-0",
+        lg: "h-10 px-5 text-label",
+        sm: "h-[30px] px-3 text-caption",
       },
       variant: {
-        default: "bg-blue-500 text-white hover:bg-blue-600",
-        destructive: "bg-red-500 text-white hover:bg-red-600",
-        ghost: "text-gray-700 hover:bg-gray-100 hover:text-gray-900",
-        link: "text-blue-600 underline-offset-4 hover:underline",
-        outline: "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-400",
-        secondary: "bg-gray-200 text-gray-800 hover:bg-gray-300",
+        /** Outlined in danger; use for destructive actions that still go through a confirmation. */
+        danger: "border-danger/40 bg-surface-1 text-danger hover:bg-danger/10",
+        /** Primary: accent fill. At most one per view. */
+        default: "bg-accent text-accent-ink hover:bg-accent/90",
+        /** Filled danger, used to confirm a destructive action. */
+        destructive: "bg-danger text-surface-1 hover:bg-danger/90",
+        ghost: "text-ink-muted hover:bg-surface-2 hover:text-ink",
+        link: "h-auto px-0 text-accent underline-offset-4 hover:underline",
+        outline: "border-border-strong bg-surface-1 text-ink hover:bg-surface-2",
+        secondary: "border-border-strong bg-surface-1 text-ink hover:bg-surface-2",
       },
     },
   },
@@ -35,7 +47,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, Va
 
 export const Button: FC<ButtonProps> = ({ children, className, size, variant, ...props }) => {
   return (
-    <button className={clsx(buttonVariants({ className, size, variant }))} {...props}>
+    <button className={cn(buttonVariants({ size, variant }), className)} {...props}>
       {children}
     </button>
   );

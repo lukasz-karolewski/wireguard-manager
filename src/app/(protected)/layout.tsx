@@ -16,10 +16,15 @@ export default async function ProtectedLayout({ children }: { children: React.Re
       <NiceModalProviderWrapper>
         <TopNav />
         <Container className="grow">
-          <main className="py-4">{children}</main>
+          <main className="py-8">{children}</main>
         </Container>
         <Footer />
-        <Toaster position="bottom-center" />
+        <Toaster
+          position="bottom-center"
+          toastOptions={{
+            className: "bg-surface-1! text-ink! text-label! border! border-border! shadow-md! rounded-md!",
+          }}
+        />
       </NiceModalProviderWrapper>
     </TRPCReactProvider>
   );

@@ -11,7 +11,7 @@ export function SignIn({ provider, ...props }: React.ComponentPropsWithRef<typeo
       }}
     >
       <Button className="whitespace-nowrap" {...props}>
-        Sign In
+        Sign in
       </Button>
     </form>
   );
@@ -26,7 +26,7 @@ export function SignOut(props: React.ComponentPropsWithRef<typeof Button>) {
       }}
     >
       <Button className="whitespace-nowrap" {...props}>
-        Sign Out
+        Sign out
       </Button>
     </form>
   );
