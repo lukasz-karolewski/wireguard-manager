@@ -21,14 +21,16 @@ const Accordion: React.FC<AccordionProps> = ({ actions, children, className, hea
 
   return (
     <div className={className}>
-      <div className="flex items-center justify-between p-6">
+      <div className="flex items-center justify-between gap-4 px-5 py-4">
         <button
-          className="flex-1 text-left focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 rounded-lg"
+          aria-expanded={isOpen}
+          className="min-w-0 flex-1 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           onClick={toggleAccordion}
+          type="button"
         >
-          {typeof header === "string" ? <h2 className="font-semibold text-gray-900">{header}</h2> : header}
+          {typeof header === "string" ? <h2 className="text-subheading font-semibold text-ink">{header}</h2> : header}
         </button>
-        {actions && <div className="ml-4">{actions}</div>}
+        {actions && <div className="shrink-0">{actions}</div>}
       </div>
       <Transition
         enter="transition-all duration-200 ease-out"

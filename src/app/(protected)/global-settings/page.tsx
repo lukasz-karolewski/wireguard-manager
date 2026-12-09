@@ -8,12 +8,10 @@ const GlobalSettingsPage: React.FC = async () => {
 
   return (
     <>
-      <PageHeader title="Global settings" />
-      <div className="container">
-        <Card>
-          <GlobalSettingsForm settings={settings} />
-        </Card>
-      </div>
+      <PageHeader description="Settings that apply to every site and client." title="Global settings" />
+      <Card className="max-w-2xl">
+        <GlobalSettingsForm settings={settings} />
+      </Card>
     </>
   );
 };

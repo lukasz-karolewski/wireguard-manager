@@ -1,14 +1,15 @@
 "use client";
 
 import NiceModal from "@ebay/nice-modal-react";
-import Link from "next/link";
+import NextLink from "next/link";
 import { useRouter } from "next/navigation";
 import type { FC } from "react";
 import { toast } from "react-hot-toast";
 
 import { api } from "~/trpc/react";
 import type { RouterOutputs } from "~/trpc/shared";
-import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Button, buttonVariants } from "../ui/button";
 import { InfoCard } from "../ui/info-card";
 import PageHeader from "../ui/page-header";
 import { AddEditSiteModal, mapSiteForEdit } from "./AddEditSiteModal";
@@ -67,31 +68,34 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
 
   return (
     <>
-      <PageHeader parent="Sites" parentHref="/sites" title={data.site.name}>
-        <Button
-          disabled={isPosting || !data.site.configChanged}
-          onClick={() => {
-            writeConfig({ id: data.site.id });
-          }}
-          variant="ghost"
-        >
-          Write config
-        </Button>
-
+      <PageHeader
+        description={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="font-mono text-label">{data.site.endpointAddress}</span>
+            {data.site.isDefault && <Badge variant="accent">Default</Badge>}
+            {data.site.configChanged ? (
+              <Badge variant="warning">Pending changes</Badge>
+            ) : (
+              <Badge variant="success">Up to date</Badge>
+            )}
+          </span>
+        }
+        parent="Sites"
+        parentHref="/sites"
+        title={data.site.name}
+      >
         {data.site.hostname && (
           <Button
-            className="hidden md:block"
             disabled={isTesting}
             onClick={() => {
               testSshConnection({ id: data.site.id });
             }}
             variant="ghost"
           >
-            {isTesting ? "Testing..." : "Test SSH"}
+            {isTesting ? "Testing…" : "Test SSH"}
           </Button>
         )}
         <Button
-          className="hidden md:block"
           onClick={() => {
             void navigator.clipboard.writeText(data.config);
             toast.success("Copied to clipboard");
@@ -109,27 +113,32 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
         >
           Edit
         </Button>
-        <Link href={`/sites/${data.site.id}/versions`}>
-          <Button variant="ghost">Versions</Button>
-        </Link>
+        <NextLink className={buttonVariants({ variant: "ghost" })} href={`/sites/${data.site.id}/versions`}>
+          Versions
+        </NextLink>
         {!data.site.isDefault && (
           <Button
-            className="hidden md:block"
             onClick={() => {
               setAsDefault({ id: data.site.id });
             }}
             variant="ghost"
           >
-            Mark As Default
+            Mark as default
           </Button>
         )}
+        <Button
+          disabled={isPosting || !data.site.configChanged}
+          onClick={() => {
+            writeConfig({ id: data.site.id });
+          }}
+          variant="default"
+        >
+          Write config
+        </Button>
       </PageHeader>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {!!writeCheck?.errorMessage && (
-          <InfoCard
-            className="border-red-200"
-            items={[{ label: "Remote read error", value: writeCheck.errorMessage }]}
-          />
+          <InfoCard items={[{ label: "Remote read failed", value: writeCheck.errorMessage }]} tone="danger" />
         )}
         <ConfigDiff
           leftLabel="Current"

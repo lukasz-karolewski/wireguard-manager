@@ -1,14 +1,15 @@
 "use client";
 
 import NiceModal from "@ebay/nice-modal-react";
+import { PlusIcon } from "@heroicons/react/24/outline";
 import { useRouter } from "next/navigation";
 import type { FC } from "react";
 
-import { Button } from "~/components/ui/button";
+import { Button, type ButtonProps } from "~/components/ui/button";
 
 import { AddEditClientModal } from "./AddEditClientModal";
 
-export const AddClientButton: FC = () => {
+export const AddClientButton: FC<Pick<ButtonProps, "variant">> = ({ variant }) => {
   const router = useRouter();
 
   async function showAddClientModal() {
@@ -16,5 +17,10 @@ export const AddClientButton: FC = () => {
     router.refresh();
   }
 
-  return <Button onClick={showAddClientModal}>Add</Button>;
+  return (
+    <Button onClick={showAddClientModal} variant={variant}>
+      <PlusIcon />
+      Add client
+    </Button>
+  );
 };

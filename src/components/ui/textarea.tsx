@@ -1,18 +1,22 @@
-import type React from "react";
 import { type TextareaHTMLAttributes, useId } from "react";
+
+import { cn } from "~/lib/cn";
+
+import { controlClassName } from "./field-styles";
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   ref: React.RefCallback<HTMLTextAreaElement> | React.RefObject<HTMLTextAreaElement>;
 }
 
-export const Textarea = ({ ref, ...props }: TextareaProps) => {
+/** Monospace by default: textareas in this app hold config snippets and scripts. */
+export const Textarea = ({ className, ref, ...props }: TextareaProps) => {
   const id = useId();
   return (
     <textarea
       autoCapitalize="off"
       autoComplete="off"
       autoCorrect="off"
-      className="w-full rounded-sm border border-gray-300 px-4 py-2 text-gray-900 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/50"
+      className={cn(controlClassName, "min-h-16 py-2 font-mono text-caption leading-[18px]", className)}
       id={id}
       ref={ref}
       role="presentation"

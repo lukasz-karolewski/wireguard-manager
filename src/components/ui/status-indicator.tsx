@@ -1,19 +1,26 @@
-import { clsx } from "clsx";
 import type { FC } from "react";
+
+import { cn } from "~/lib/cn";
 
 interface StatusIndicatorProps {
   className?: string;
-  type: "active" | "default" | "inactive";
+  type: "active" | "default" | "error" | "inactive";
 }
 
-export const StatusIndicator: FC<StatusIndicatorProps> = ({ className = "", type }) => {
+/** The 3px strip across the top of a card. The card's text must state the same thing. */
+export const StatusIndicator: FC<StatusIndicatorProps> = ({ className, type }) => {
   return (
     <div
-      className={clsx("h-1 w-full", className, {
-        "bg-gradient-to-r from-amber-400 to-orange-500": type === "default",
-        "bg-gradient-to-r from-blue-400 to-cyan-500": type === "active",
-        "bg-gray-300": type === "inactive",
-      })}
+      aria-hidden="true"
+      className={cn(
+        "h-[3px] w-full",
+        {
+          "bg-accent": type === "active" || type === "default",
+          "bg-border": type === "inactive",
+          "bg-danger": type === "error",
+        },
+        className,
+      )}
     />
   );
 };

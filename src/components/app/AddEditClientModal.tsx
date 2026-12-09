@@ -5,7 +5,7 @@ import { toast } from "react-hot-toast";
 
 import ConfirmModal from "~/components/app/ConfirmModal";
 import { Button } from "~/components/ui/button";
-import Modal from "~/components/ui/modal";
+import Modal, { ModalBody, ModalFooter } from "~/components/ui/modal";
 import type { Client } from "~/generated/prisma/client";
 import { api } from "~/trpc/react";
 import type { RouterInputs } from "~/trpc/shared";
@@ -79,21 +79,21 @@ export const AddEditClientModal = NiceModal.create<Props>(({ client }) => {
 
   return (
     <Modal
-      className="md:w-1/2"
+      className="w-full max-w-lg"
       onClose={() => {
         modal.remove();
       }}
       open={modal.visible}
-      title={isAdd ? "New Client" : "Edit Client"}
+      title={isAdd ? "Add client" : "Edit client"}
     >
       <form onSubmit={handleSubmit(onSubmit)}>
-        <div className="p-4">
-          <FormField help="Recommending <username>-<device type> i.e. john-iphone, but can be anything" label="Name">
+        <ModalBody className="flex flex-col gap-4">
+          <FormField help="We suggest <username>-<device>, e.g. john-iphone" label="Name">
             <Input type="text" {...register("name", { required: true })} />
           </FormField>
           <FormField help="Select the user who will own this client" label="Owner">
             <Select {...register("ownerId")}>
-              <option value="">Default (Current User)</option>
+              <option value="">Default (current user)</option>
               {users?.map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.name ?? user.email}
@@ -101,33 +101,35 @@ export const AddEditClientModal = NiceModal.create<Props>(({ client }) => {
               ))}
             </Select>
           </FormField>
-          <FormField label="Private key">
+          <FormField
+            error={errors.private_key?.message}
+            help="Optional. Leave empty to generate a new key."
+            label="Private key"
+          >
             <Input
-              placeholder="optional, leave empty to autogenerate"
+              aria-invalid={errors.private_key ? true : undefined}
+              className="font-mono"
               {...register("private_key", { required: false })}
             />
-            {errors.private_key && <span>{errors.private_key.message}</span>}
           </FormField>
-        </div>
-        <div className="flex items-center justify-between bg-slate-100 p-4 ">
+        </ModalBody>
+        <ModalFooter>
           {!isAdd && (
             <Button
-              className="text-red-600 hover:bg-red-50 hover:text-red-700"
               onClick={async (e) => {
                 e.preventDefault();
                 await NiceModal.show(ConfirmModal, {
-                  actionName: "Remove",
+                  actionName: "Remove client",
                   message: (
                     <>
                       <p>
-                        You are about to remove the client <strong>{client.name}</strong>.
+                        <strong>{client.name}</strong> will be deleted with its keys, and devices using its config will
+                        no longer connect.
                       </p>
-                      <p>
-                        This action <strong>cannot</strong> be undone. Are you sure?
-                      </p>
+                      <p>This cannot be undone.</p>
                     </>
                   ),
-                  title: "Remove client",
+                  title: `Remove client ${client.name}?`,
                 });
                 await remove({ id: client.id });
                 modal.resolve();
@@ -135,18 +137,18 @@ export const AddEditClientModal = NiceModal.create<Props>(({ client }) => {
                 router.push("/");
               }}
               type="button"
-              variant="ghost"
+              variant="danger"
             >
-              Remove
+              Remove client
             </Button>
           )}
-          <div className="flex gap-4">
-            <Button type="submit">{isAdd ? "Add" : "Save"}</Button>
-            <Button onClick={modal.remove} type="button" variant="secondary">
+          <div className="ml-auto flex gap-2">
+            <Button onClick={modal.remove} type="button" variant="ghost">
               Cancel
             </Button>
+            <Button type="submit">{isAdd ? "Add client" : "Save changes"}</Button>
           </div>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   );

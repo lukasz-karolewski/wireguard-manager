@@ -11,9 +11,10 @@ import type { RouterInputs } from "~/trpc/shared";
 import { zodErrorsToString } from "~/utils";
 
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import FormField from "../ui/form-field";
 import { Input } from "../ui/input";
-import Modal from "../ui/modal";
+import Modal, { ModalBody, ModalFooter } from "../ui/modal";
 import { Textarea } from "../ui/textarea";
 
 type FormValues = RouterInputs["site"]["create"];
@@ -60,7 +61,7 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
       else toast.error("Failed to save");
     },
     onSuccess: () => {
-      toast.success("saved");
+      toast.success("Saved");
       modal.resolve();
       modal.remove();
     },
@@ -83,121 +84,117 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
 
   return (
     <Modal
-      className="w-2/3"
+      className="w-full max-w-2xl"
       onClose={() => {
         modal.remove();
       }}
       open={modal.visible}
-      title={isAdd ? "Add Site" : "Edit Site"}
+      title={isAdd ? "Add site" : "Edit site"}
     >
       <form onSubmit={handleSubmit(onSubmit)}>
-        <div className="flex flex-col gap-4 p-4">
-          <div className="border border-gray-300">
-            <h3 className="bg-accent p-4 text-white">App options</h3>
-            <div className="p-4">
-              <FormField label="Name">
-                <Input type="text" {...register("name", { required: true })} />
-              </FormField>
+        <ModalBody className="flex flex-col gap-6">
+          <Fieldset title="App options">
+            <FormField label="Name">
+              <Input type="text" {...register("name", { required: true })} />
+            </FormField>
 
-              <FormField help="Used to assign a /24 network " label="Site Id">
-                <Input
-                  disabled={!isAdd}
-                  max={255}
-                  min={1}
-                  type="number"
-                  {...register("id", { max: 255, min: 1, required: true, valueAsNumber: true })}
-                />
-              </FormField>
-              <FormField label="Config Path">
-                <Input {...register("config_path", { required: false })} />
-              </FormField>
+            <FormField help="Used to assign the site's /24 network. Can't be changed later." label="Site ID">
+              <Input
+                disabled={!isAdd}
+                max={255}
+                min={1}
+                type="number"
+                {...register("id", { max: 255, min: 1, required: true, valueAsNumber: true })}
+              />
+            </FormField>
+            <FormField label="Config path">
+              <Input className="font-mono" {...register("config_path", { required: false })} />
+            </FormField>
 
-              <FormField
-                help="SSH hostname for remote config writing. Leave empty for local file system."
-                label="Hostname (SSH)"
-              >
-                <Input placeholder="e.g., server.example.com" {...register("hostname", { required: false })} />
-              </FormField>
+            <FormField
+              help="SSH hostname for writing the config remotely. Leave empty to use the local file system."
+              label="Hostname (SSH)"
+            >
+              <Input placeholder="e.g. server.example.com" {...register("hostname", { required: false })} />
+            </FormField>
 
-              <FormField help="Clients will display config for this site by default" label="Mark as Default Site">
-                <Input className="w-4" type="checkbox" {...register("markAsDefault", { required: false })} />
-              </FormField>
-            </div>
-          </div>
-          <div className="border border-gray-300">
-            <h3 className="bg-accent p-4 text-white">Interface</h3>
-            <div className="p-4">
-              <FormField label="Listen Port">
-                <Input
-                  type="number"
-                  {...register("listenPort", {
-                    max: 65_535,
-                    min: 1024,
-                    required: false,
-                    valueAsNumber: true,
-                  })}
-                />
-              </FormField>
+            <label className="flex items-start gap-3">
+              <Checkbox className="mt-0.5" {...register("markAsDefault", { required: false })} />
+              <span>
+                <span className="block text-label font-medium text-ink">Mark as default site</span>
+                <span className="block text-caption text-ink-muted">
+                  Clients show the config for this site by default
+                </span>
+              </span>
+            </label>
+          </Fieldset>
 
-              <FormField label="Private Key">
-                <Input placeholder="leave empty to generate key" {...register("private_key", { required: false })} />
-              </FormField>
+          <Fieldset title="Interface">
+            <FormField label="Listen port">
+              <Input
+                type="number"
+                {...register("listenPort", {
+                  max: 65_535,
+                  min: 1024,
+                  required: false,
+                  valueAsNumber: true,
+                })}
+              />
+            </FormField>
 
-              <FormField label="Public Key">
-                <Input placeholder="leave empty to generate key" {...register("public_key", { required: false })} />
-              </FormField>
+            <FormField help="Leave empty to generate a key." label="Private key">
+              <Input className="font-mono" {...register("private_key", { required: false })} />
+            </FormField>
 
-              <FormField help="Each line will be separate PostUp command" label="Post Up script">
-                <Textarea {...register("postUp", { required: false })} />
-              </FormField>
+            <FormField help="Leave empty to generate a key." label="Public key">
+              <Input className="font-mono" {...register("public_key", { required: false })} />
+            </FormField>
 
-              <FormField help="Each line will be separate PostUp command" label="Post Down script">
-                <Textarea {...register("postDown", { required: false })} />
-              </FormField>
-            </div>
-          </div>
-          <div className="border border-gray-300">
-            <h3 className="bg-accent p-4 text-white">Peer options</h3>
-            <div className="p-4">
-              <FormField help="External IP or DNS with port where clients should connect" label="Endpoint">
-                <Input {...register("endpointAddress", { required: true })} />
-              </FormField>
-              <FormField
-                help="Comma separated local networks in CIDR notation to expose to other sites, and clients"
-                label="Local Networks"
-              >
-                <Input {...register("localAddresses", { required: false })} />
-              </FormField>
+            <FormField help="Each line runs as a separate PostUp command." label="PostUp script">
+              <Textarea {...register("postUp", { required: false })} />
+            </FormField>
 
-              <FormField help="local DNS server clients can use" label="DNS IP">
-                <Input {...register("dns", { required: false })} />
-              </FormField>
+            <FormField help="Each line runs as a separate PostDown command." label="PostDown script">
+              <Textarea {...register("postDown", { required: false })} />
+            </FormField>
+          </Fieldset>
 
-              <FormField help="local Pihole instance clients can use" label="Pihole IP">
-                <Input {...register("dns_pihole", { required: false })} />
-              </FormField>
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center justify-between bg-slate-100 p-4 ">
+          <Fieldset title="Peer options">
+            <FormField help="External IP or DNS name with port, where clients connect" label="Endpoint">
+              <Input className="font-mono" {...register("endpointAddress", { required: true })} />
+            </FormField>
+            <FormField
+              help="Comma-separated local networks in CIDR notation to expose to other sites and clients, e.g. 192.168.1.0/24"
+              label="Local networks"
+            >
+              <Input className="font-mono" {...register("localAddresses", { required: false })} />
+            </FormField>
+
+            <FormField help="Local DNS server clients can use" label="DNS IP">
+              <Input className="font-mono" {...register("dns", { required: false })} />
+            </FormField>
+
+            <FormField help="Local Pi-hole instance clients can use" label="Pi-hole IP">
+              <Input className="font-mono" {...register("dns_pihole", { required: false })} />
+            </FormField>
+          </Fieldset>
+        </ModalBody>
+        <ModalFooter>
           {!isAdd && (
             <Button
-              className="text-red-600 hover:bg-red-50 hover:text-red-700"
               onClick={async (e) => {
                 e.preventDefault();
                 await NiceModal.show(ConfirmModal, {
-                  actionName: "Remove",
+                  actionName: "Remove site",
                   message: (
                     <>
                       <p>
-                        You are about to remove the site <strong>{site.name}</strong>.
+                        <strong>{site.name}</strong> will be deleted, and clients will no longer connect through it.
                       </p>
-                      <p>
-                        This action <strong>cannot</strong> be undone. Are you sure?
-                      </p>
+                      <p>This cannot be undone.</p>
                     </>
                   ),
-                  title: "Remove Site",
+                  title: `Remove site ${site.name}?`,
                 });
                 await remove({ id: site.id });
                 modal.resolve();
@@ -205,19 +202,26 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
                 router.push("/sites");
               }}
               type="button"
-              variant="ghost"
+              variant="danger"
             >
-              Remove
+              Remove site
             </Button>
           )}
-          <div className="flex gap-4">
-            <Button type="submit">{isAdd ? "Add" : "Save"}</Button>
-            <Button onClick={modal.remove} type="button" variant="secondary">
+          <div className="ml-auto flex gap-2">
+            <Button onClick={modal.remove} type="button" variant="ghost">
               Cancel
             </Button>
+            <Button type="submit">{isAdd ? "Add site" : "Save changes"}</Button>
           </div>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   );
 });
+
+const Fieldset = ({ children, title }: { children: React.ReactNode; title: string }) => (
+  <fieldset className="flex flex-col gap-4">
+    <legend className="mb-3 w-full border-b border-border pb-2 text-label font-semibold text-ink">{title}</legend>
+    {children}
+  </fieldset>
+);

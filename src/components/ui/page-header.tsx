@@ -3,27 +3,33 @@ import type React from "react";
 
 interface PageHeaderProps {
   children?: React.ReactNode;
+  description?: React.ReactNode;
   parent?: string | string[];
   parentHref?: string;
   title: string;
 }
 
-const PageHeader: React.FC<PageHeaderProps> = ({ children, parent, parentHref, title }) => {
+/** Breadcrumb (caption), title (heading), one line of context, and actions on the right. */
+const PageHeader: React.FC<PageHeaderProps> = ({ children, description, parent, parentHref, title }) => {
+  const crumbs = parent ? (Array.isArray(parent) ? parent : [parent]) : [];
+
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <h1 className="min-w-0">
-        {parent && parentHref && (
-          <>
-            <Link className="hover:underline" href={parentHref}>
-              {Array.isArray(parent) ? parent.join(" > ") : parent}
+    <div className="mb-8 flex flex-wrap items-end gap-4">
+      <div className="min-w-0 grow">
+        {crumbs.length > 0 && parentHref && (
+          <nav aria-label="Breadcrumb" className="mb-1 text-caption text-ink-muted">
+            <Link className="transition-colors hover:text-ink" href={parentHref}>
+              {crumbs.join(" / ")}
             </Link>
-            <span className="mx-2">&gt;</span>
-          </>
+            <span aria-hidden="true" className="mx-1.5">
+              /
+            </span>
+          </nav>
         )}
-        {title}
-      </h1>
-      <div className="grow"></div>
-      {children}
+        <h1 className="truncate">{title}</h1>
+        {description && <p className="mt-1 text-body text-ink-muted">{description}</p>}
+      </div>
+      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>
   );
 };

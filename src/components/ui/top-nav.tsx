@@ -1,76 +1,69 @@
-import { clsx } from "clsx";
 import { headers } from "next/headers";
-import Image from "next/image";
 
 import { auth } from "~/auth";
 
+import { Avatar } from "./avatar";
 import { SignIn, SignOut } from "./buttons-auth";
 import Container from "./container";
 import Link from "./link";
 
 const links = [
-  { name: "Clients", url: "/" },
+  { activePrefixes: ["/clients"], name: "Clients", url: "/" },
   { name: "Sites", url: "/sites" },
-  { name: "Settings", url: "/global-settings" },
   { name: "Users", url: "/users" },
+  { name: "Global settings", url: "/global-settings" },
 ];
 
 const UserButtons: React.FC = async () => {
   const session = await auth.api.getSession({
     headers: await headers(),
   });
-  return (
-    <>
-      {session?.user ? (
-        <div className="inline-flex items-center gap-4">
-          {session.user.image && (
-            <Image
-              alt="avatar"
-              className="hidden size-9 rounded-full ring-2 ring-white lg:block"
-              height={36}
-              src={session.user.image}
-              width={36}
-            />
-          )}
-          <SignOut variant={"secondary"} />
-        </div>
-      ) : (
-        <SignIn />
-      )}
-    </>
+  return session?.user ? (
+    <div className="ml-auto flex items-center gap-3">
+      <Avatar
+        className="hidden sm:inline-flex"
+        email={session.user.email}
+        image={session.user.image}
+        name={session.user.name}
+        size={28}
+      />
+      <SignOut size="sm" variant="ghost" />
+    </div>
+  ) : (
+    <div className="ml-auto">
+      <SignIn size="sm" />
+    </div>
   );
 };
 
+/** App shell header: 56px bar on surface-1 with a hairline bottom border and no shadow. */
 const TopNav: React.FC = () => {
   return (
-    <div className="w-full bg-accent">
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-surface-1">
       <Container>
-        <div className="flex h-16 w-full content-center items-center justify-between bg-accent shadow-md">
-          <div className="flex items-center">
-            <Link activeClassName="" className="text-2xl font-bold text-white no-underline hover:no-underline" href="/">
-              Wireguard Manager
-            </Link>
-          </div>
+        <nav className="flex h-14 items-center gap-8">
+          <Link activeClassName="" className="shrink-0 text-subheading font-semibold tracking-tight text-ink" href="/">
+            WireGuard Manager
+          </Link>
 
-          <div className={clsx("flex grow items-center justify-start gap-2 p-4 text-black")}>
+          <ul className="hidden h-14 items-stretch gap-6 md:flex">
             {links.map((item) => (
-              <Link
-                className={clsx(
-                  "px-4 py-2 font-medium text-white no-underline first:ml-4 hover:bg-gray-300/20",
-                  "hidden md:block",
-                )}
-                href={item.url}
-                key={item.url}
-              >
-                {item.name}
-              </Link>
+              <li className="flex" key={item.url}>
+                <Link
+                  activePrefixes={item.activePrefixes}
+                  className="relative flex items-center text-label font-medium text-ink-muted transition-colors duration-150 hover:text-ink after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-transparent data-active:after:bg-accent"
+                  href={item.url}
+                >
+                  {item.name}
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
 
           <UserButtons />
-        </div>
+        </nav>
       </Container>
-    </div>
+    </header>
   );
 };
 

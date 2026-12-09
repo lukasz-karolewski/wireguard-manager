@@ -1,40 +1,147 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
-@theme {
-  --color-accent: #374151;
-  --color-highlight: #fdba74;
+/*
+  WireGuard Manager design system tokens.
+  Source of truth: the "WireGuard Manager Design System" artifact (project/tokens.json).
+  Raw values live on :root (light) and are swapped for dark via prefers-color-scheme;
+  Tailwind utilities read them through `@theme inline`, so components never need `dark:` overrides.
+*/
+:root {
+  --surface-0: #fafaf9;
+  --surface-1: #ffffff;
+  --surface-2: #f3f3f1;
+  --ink: #18181b;
+  --ink-muted: #5c5c66;
+  --border: #e6e6e3;
+  --border-strong: #c9c9c4;
+  --accent: #0f766e;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6f4f2;
+  --success: #067647;
+  --warning: #b54708;
+  --danger: #b42318;
+  /* Not a token in the system: the 8px idle dot from the StatusIndicator preview. */
+  --neutral-dot: #a1a1aa;
+
+  --elevation-sm: 0 1px 2px rgba(16, 16, 20, 0.06);
+  --elevation-md: 0 8px 24px rgba(16, 16, 20, 0.1);
+
+  color-scheme: light;
 }
 
-/*
-  The default border color has changed to `currentColor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-0: #0e0e10;
+    --surface-1: #17171a;
+    --surface-2: #1f1f23;
+    --ink: #f4f4f5;
+    --ink-muted: #a1a1aa;
+    --border: #2a2a2f;
+    --border-strong: #44444c;
+    --accent: #5eead4;
+    --accent-ink: #0e0e10;
+    --accent-soft: #123530;
+    --success: #6ce9a6;
+    --warning: #fdb022;
+    --danger: #fda29b;
+    --neutral-dot: #71717a;
 
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
-*/
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  /* Colour */
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-neutral-dot: var(--neutral-dot);
+
+  /* Type */
+  --font-sans: "Inter Variable", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-display: 32px;
+  --text-display--line-height: 40px;
+  --text-heading: 20px;
+  --text-heading--line-height: 28px;
+  --text-subheading: 16px;
+  --text-subheading--line-height: 24px;
+  --text-body: 15px;
+  --text-body--line-height: 24px;
+  --text-label: 13px;
+  --text-label--line-height: 20px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-code: 13px;
+  --text-code--line-height: 20px;
+
+  /* Radius: sm 6px (inputs, small badges), md 10px (buttons, controls), lg 14px (cards, modals) */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  /* Elevation */
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+}
+
 @layer base {
   *,
   ::after,
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: var(--color-gray-200, currentColor);
+    border-color: var(--color-border);
   }
-}
 
-@layer base {
+  html {
+    background-color: var(--color-surface-0);
+  }
+
+  body {
+    @apply bg-surface-0 font-sans text-body text-ink antialiased;
+  }
+
   h1 {
-    @apply text-2xl font-bold;
+    @apply text-heading font-semibold tracking-tight;
   }
 
   h2 {
-    @apply text-xl font-bold;
+    @apply text-subheading font-semibold;
   }
 
   h3 {
-    @apply text-lg font-bold;
+    @apply text-subheading font-semibold;
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    @apply font-mono;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--color-accent);
+  }
+
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-ink);
   }
 }

@@ -20,7 +20,7 @@ export function OAuthSignInButton({
       type="button"
       {...props}
     >
-      Sign In
+      Sign in
     </Button>
   );
 }

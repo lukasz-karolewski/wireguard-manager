@@ -1,8 +1,11 @@
 import type { FC, ReactNode } from "react";
 
+import { cn } from "~/lib/cn";
+
 interface InfoCardProps {
   className?: string;
   items: InfoItem[];
+  tone?: "danger" | "default";
 }
 
 interface InfoItem {
@@ -10,20 +13,25 @@ interface InfoItem {
   value: ReactNode | string;
 }
 
-export const InfoCard: FC<InfoCardProps> = ({ className = "", items }) => {
+export const InfoCard: FC<InfoCardProps> = ({ className, items, tone = "default" }) => {
   return (
-    <div className={`rounded-xl border border-gray-200 bg-white p-4 shadow-sm ${className}`}>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {items.map((item, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: won't mutate
-          <div className="flex items-center gap-3" key={index}>
-            <div>
-              <p className="text-sm font-medium text-gray-900">{item.label}</p>
-              <p className="text-sm text-gray-600">{typeof item.value === "string" ? item.value : item.value}</p>
-            </div>
+    <div
+      className={cn(
+        "rounded-lg border p-5",
+        tone === "danger" ? "border-danger/30 bg-danger/10" : "border-border bg-surface-1 shadow-sm",
+        className,
+      )}
+    >
+      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map((item) => (
+          <div className="min-w-0" key={item.label}>
+            <dt className={cn("text-caption", tone === "danger" ? "font-medium text-danger" : "text-ink-muted")}>
+              {item.label}
+            </dt>
+            <dd className={cn("mt-1 text-label", tone === "danger" ? "text-danger" : "text-ink")}>{item.value}</dd>
           </div>
         ))}
-      </div>
+      </dl>
     </div>
   );
 };
