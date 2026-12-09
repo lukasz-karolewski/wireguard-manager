@@ -93,3 +93,8 @@ export function formatDateWithTime(date: Date | number | string, locale = "en-US
     year: "numeric",
   });
 }
+
+/** English plural for a count-qualified noun: plural(1, "site") → "site", plural(2, "site") → "sites". */
+export function plural(count: number, noun: string): string {
+  return count === 1 ? noun : `${noun}s`;
+}

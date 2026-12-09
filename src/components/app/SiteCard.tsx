@@ -2,6 +2,7 @@ import type { FC, ReactNode } from "react";
 
 import Accordion from "~/components/ui/accordion";
 import { Badge } from "~/components/ui/badge";
+import { cardClassName } from "~/components/ui/card";
 import { StatusIndicator } from "~/components/ui/status-indicator";
 import { cn } from "~/lib/cn";
 
@@ -20,7 +21,7 @@ interface SiteCardProps {
 
 export const SiteCard: FC<SiteCardProps> = ({ actions, children, isActive, isInitiallyOpen = false, site }) => {
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-surface-1 shadow-sm">
+    <div className={cn(cardClassName, "overflow-hidden")}>
       <StatusIndicator type={isActive ? (site.isDefault ? "default" : "active") : "inactive"} />
 
       <Accordion

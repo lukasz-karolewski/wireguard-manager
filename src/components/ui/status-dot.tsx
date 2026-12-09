@@ -2,24 +2,15 @@ import type { FC } from "react";
 
 import { cn } from "~/lib/cn";
 
-type DotTone = "danger" | "neutral" | "success" | "warning";
-
 interface StatusDotProps {
   className?: string;
-  /** Legacy colour names map onto the design system's status tones. */
-  color: "amber" | "blue" | "gray" | "green" | "purple" | "red" | DotTone;
+  color: keyof typeof tones;
   size?: "lg" | "md" | "sm";
 }
 
-const tones: Record<StatusDotProps["color"], string> = {
-  amber: "bg-warning",
-  blue: "bg-accent",
+const tones = {
   danger: "bg-danger",
-  gray: "bg-neutral-dot",
-  green: "bg-success",
   neutral: "bg-neutral-dot",
-  purple: "bg-accent",
-  red: "bg-danger",
   success: "bg-success",
   warning: "bg-warning",
 };

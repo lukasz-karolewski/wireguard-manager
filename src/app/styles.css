@@ -26,8 +26,8 @@
   /* Not a token in the system: the 8px idle dot from the StatusIndicator preview. */
   --neutral-dot: #a1a1aa;
 
-  --shadow-sm: 0 1px 2px rgba(16, 16, 20, 0.06);
-  --shadow-md: 0 8px 24px rgba(16, 16, 20, 0.1);
+  --elevation-sm: 0 1px 2px rgba(16, 16, 20, 0.06);
+  --elevation-md: 0 8px 24px rgba(16, 16, 20, 0.1);
 
   color-scheme: light;
 }
@@ -95,8 +95,8 @@
   --radius-lg: 14px;
 
   /* Elevation */
-  --shadow-sm: var(--shadow-sm);
-  --shadow-md: var(--shadow-md);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
 }
 
 @layer base {

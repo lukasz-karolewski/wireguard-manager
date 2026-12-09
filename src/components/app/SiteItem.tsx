@@ -9,6 +9,7 @@ import type { RouterOutputs } from "~/trpc/shared";
 
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { interactiveCardClassName } from "../ui/card";
 import Link from "../ui/link";
 import { StatusDot } from "../ui/status-dot";
 import { StatusIndicator } from "../ui/status-indicator";
@@ -62,14 +63,7 @@ export const SiteItem: FC<SiteConfigProps> = ({ site }) => {
           : { label: "Up to date", tone: "success" };
 
   return (
-    <Link
-      activeClassName=""
-      className={cn(
-        "group block overflow-hidden rounded-lg border border-border bg-surface-1 shadow-sm transition-colors duration-150",
-        "hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-      )}
-      href={`/sites/${site.id}#${site.name}`}
-    >
+    <Link activeClassName="" className={interactiveCardClassName} href={`/sites/${site.id}#${site.name}`}>
       <StatusIndicator type={localRefreshError ? "error" : site.isDefault ? "default" : "active"} />
 
       <div className="p-5">

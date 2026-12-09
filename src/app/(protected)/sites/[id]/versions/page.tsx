@@ -5,6 +5,7 @@ import { Badge } from "~/components/ui/badge";
 import { EmptyState } from "~/components/ui/empty-state";
 import PageHeader from "~/components/ui/page-header";
 import { api } from "~/trpc/server";
+import { plural } from "~/utils";
 
 interface SiteDetailPageProps {
   params: Promise<{ id: string }>;
@@ -21,7 +22,7 @@ const SiteConfigVersionsPage: FC<SiteDetailPageProps> = async ({ params }) => {
   return (
     <>
       <PageHeader
-        description={`${versions.length} saved ${versions.length === 1 ? "version" : "versions"}, newest first`}
+        description={`${versions.length} saved ${plural(versions.length, "version")}, newest first`}
         parent={["Sites", data.site.name]}
         parentHref={`/sites/${data.site.id}`}
         title="Versions"

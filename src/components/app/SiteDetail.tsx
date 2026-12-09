@@ -86,7 +86,6 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
       >
         {data.site.hostname && (
           <Button
-            className="hidden md:block"
             disabled={isTesting}
             onClick={() => {
               testSshConnection({ id: data.site.id });
@@ -97,7 +96,6 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
           </Button>
         )}
         <Button
-          className="hidden md:block"
           onClick={() => {
             void navigator.clipboard.writeText(data.config);
             toast.success("Copied to clipboard");
@@ -120,7 +118,6 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
         </NextLink>
         {!data.site.isDefault && (
           <Button
-            className="hidden md:block"
             onClick={() => {
               setAsDefault({ id: data.site.id });
             }}

@@ -57,7 +57,6 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
       >
         {clientData.client.enabled && (
           <Button
-            className="hidden md:block"
             onClick={() => {
               setShowConfig(show === "qr" ? "config" : "qr");
             }}
@@ -71,7 +70,6 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
         </Button>
         {clientData.client.enabled && (
           <Button
-            className="hidden md:block"
             onClick={() => {
               disableClient({ id: clientData.client.id });
             }}
@@ -82,7 +80,6 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
         )}
         {!clientData.client.enabled && (
           <Button
-            className="hidden md:block"
             onClick={() => {
               enableClient({ id: clientData.client.id });
             }}

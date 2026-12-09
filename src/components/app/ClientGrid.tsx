@@ -16,7 +16,7 @@ export const ClientGrid: FC<ClientGridProps> = ({ clients, defaultSite }) => {
   if (clients.length === 0) {
     return (
       <EmptyState
-        action={<AddClientButton />}
+        action={<AddClientButton variant="secondary" />}
         description="Clients are the devices that connect to your sites. Each one gets its own keys and config."
         icon={<DevicePhoneMobileIcon />}
         title="No clients yet"

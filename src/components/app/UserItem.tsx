@@ -1,9 +1,12 @@
 import type { FC } from "react";
 
+import { cn } from "~/lib/cn";
 import type { RouterOutputs } from "~/trpc/shared";
+import { plural } from "~/utils";
 
 import { Avatar } from "../ui/avatar";
 import { Badge } from "../ui/badge";
+import { cardClassName } from "../ui/card";
 
 interface UserItemProps {
   user: RouterOutputs["user"]["getAllUsers"][0];
@@ -14,7 +17,7 @@ export const UserItem: FC<UserItemProps> = ({ user }) => {
   const heading = user.name ?? user.email;
 
   return (
-    <div className="flex gap-4 rounded-lg border border-border bg-surface-1 p-5 shadow-sm">
+    <div className={cn(cardClassName, "flex gap-4 p-5")}>
       <Avatar email={user.email} image={user.image} name={user.name} size={40} />
 
       <div className="min-w-0 flex-1">
@@ -26,12 +29,12 @@ export const UserItem: FC<UserItemProps> = ({ user }) => {
 
         <div className="mt-3 flex flex-wrap gap-4 text-label text-ink-muted">
           <span>
-            <span className="font-semibold text-ink">{user.deviceCount}</span>{" "}
-            {user.deviceCount === 1 ? "device" : "devices"} owned
+            <span className="font-semibold text-ink">{user.deviceCount}</span> {plural(user.deviceCount, "device")}{" "}
+            owned
           </span>
           <span>
-            <span className="font-semibold text-ink">{user.clientCount}</span>{" "}
-            {user.clientCount === 1 ? "client" : "clients"} created
+            <span className="font-semibold text-ink">{user.clientCount}</span> {plural(user.clientCount, "client")}{" "}
+            created
           </span>
         </div>
       </div>

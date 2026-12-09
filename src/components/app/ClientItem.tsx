@@ -5,6 +5,7 @@ import type { FC } from "react";
 
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { interactiveCardClassName } from "~/components/ui/card";
 import Link from "~/components/ui/link";
 import { StatusIndicator } from "~/components/ui/status-indicator";
 import { cn } from "~/lib/cn";
@@ -29,10 +30,7 @@ export const ClientItem: FC<React.PropsWithChildren<ClientConfigProps>> = ({ cli
   return (
     <Link
       activeClassName=""
-      className={cn(
-        "group block h-full overflow-hidden rounded-lg border border-border bg-surface-1 shadow-sm transition-colors duration-150",
-        "hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-      )}
+      className={cn(interactiveCardClassName, "h-full")}
       href={`/clients/${client.id}#${client.name}`}
     >
       <StatusIndicator type={client.enabled ? "active" : "inactive"} />

@@ -106,7 +106,11 @@ export const AddEditClientModal = NiceModal.create<Props>(({ client }) => {
             help="Optional. Leave empty to generate a new key."
             label="Private key"
           >
-            <Input className="font-mono" {...register("private_key", { required: false })} />
+            <Input
+              aria-invalid={errors.private_key ? true : undefined}
+              className="font-mono"
+              {...register("private_key", { required: false })}
+            />
           </FormField>
         </ModalBody>
         <ModalFooter>

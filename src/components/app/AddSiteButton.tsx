@@ -5,11 +5,11 @@ import { PlusIcon } from "@heroicons/react/24/outline";
 import { useRouter } from "next/navigation";
 import type { FC } from "react";
 
-import { Button } from "~/components/ui/button";
+import { Button, type ButtonProps } from "~/components/ui/button";
 
 import { AddEditSiteModal } from "./AddEditSiteModal";
 
-export const AddSiteButton: FC = () => {
+export const AddSiteButton: FC<Pick<ButtonProps, "variant">> = ({ variant }) => {
   const router = useRouter();
 
   async function showAddSiteModal() {
@@ -18,7 +18,7 @@ export const AddSiteButton: FC = () => {
   }
 
   return (
-    <Button onClick={showAddSiteModal}>
+    <Button onClick={showAddSiteModal} variant={variant}>
       <PlusIcon />
       Add site
     </Button>

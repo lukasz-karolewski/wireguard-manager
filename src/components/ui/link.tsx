@@ -22,13 +22,14 @@ const ActiveLink = ({
   const pathname = usePathname();
   const href = typeof props.href === "string" ? props.href : (props.href.pathname ?? "");
   const isActive =
-    pathname === href ||
-    (href !== "/" && pathname.startsWith(`${href}/`)) ||
-    activePrefixes.some((prefix) => pathname.startsWith(prefix));
+    href !== "" &&
+    (pathname === href ||
+      (href !== "/" && pathname.startsWith(`${href}/`)) ||
+      activePrefixes.some((prefix) => pathname.startsWith(prefix)));
 
   return (
     <Link
-      aria-current={isActive ? "page" : undefined}
+      aria-current={isActive && activeClassName ? "page" : undefined}
       className={clsx(className, { [activeClassName]: isActive })}
       data-active={isActive || undefined}
       {...props}

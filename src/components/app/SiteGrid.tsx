@@ -1,7 +1,9 @@
 import { ServerStackIcon } from "@heroicons/react/24/outline";
 import type { FC } from "react";
 
+import { cardClassName } from "~/components/ui/card";
 import { EmptyState } from "~/components/ui/empty-state";
+import { cn } from "~/lib/cn";
 import type { RouterOutputs } from "~/trpc/shared";
 
 import { AddSiteButton } from "./AddSiteButton";
@@ -22,7 +24,7 @@ export const SiteGrid: FC<SiteGridProps> = ({ sites, isLoading }) => {
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {[1, 2, 3].map((i) => (
-          <div className="h-48 animate-pulse rounded-lg border border-border bg-surface-1 shadow-sm" key={i} />
+          <div className={cn(cardClassName, "h-48 animate-pulse")} key={i} />
         ))}
       </div>
     );
@@ -31,7 +33,7 @@ export const SiteGrid: FC<SiteGridProps> = ({ sites, isLoading }) => {
   if (sites.length === 0) {
     return (
       <EmptyState
-        action={<AddSiteButton />}
+        action={<AddSiteButton variant="secondary" />}
         description="Sites are the WireGuard endpoints your clients connect to."
         icon={<ServerStackIcon />}
         title="No sites yet"
