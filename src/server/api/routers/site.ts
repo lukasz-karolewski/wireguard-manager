@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type { Prisma } from "~/generated/prisma/client";
+import type { ReleaseStatus } from "~/lib/release-status";
 import { announceRelease } from "~/server/agent/events";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
@@ -91,7 +92,7 @@ export const siteRouter = createTRPCRouter({
           data: config,
           hash,
           SiteId: site.id,
-          status: "pending",
+          status: "pending" satisfies ReleaseStatus,
         },
       });
       await recordSiteAudit(tx, {

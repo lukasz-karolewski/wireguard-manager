@@ -11,12 +11,17 @@ export interface FakeAgentWorld {
   sites: { id: number; interfaceName: string }[];
 }
 
+/** Supports equality and the `in`, `not` and `lt` operators. */
+const matchesCondition = (value: unknown, condition: unknown) => {
+  if (condition === null || typeof condition !== "object") return value === condition;
+  if ("in" in condition) return (condition.in as unknown[]).includes(value);
+  if ("not" in condition) return value !== condition.not;
+  if ("lt" in condition) return (value as number) < (condition.lt as number);
+  throw new Error(`fake db: unsupported condition ${JSON.stringify(condition)}`);
+};
+
 const matches = (row: Row, where: Row) =>
-  Object.entries(where).every(([key, condition]) =>
-    condition !== null && typeof condition === "object" && "in" in condition
-      ? (condition.in as unknown[]).includes(row[key])
-      : row[key] === condition,
-  );
+  Object.entries(where).every(([key, condition]) => matchesCondition(row[key], condition));
 
 const defined = (data: Row) => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 
@@ -52,6 +57,11 @@ export function createFakeDb(world: FakeAgentWorld) {
       },
       findMany: async ({ where }: { where: Row }) => world.releases.filter((release) => matches(release, where)),
       update: async ({ data, where }: { data: Row; where: Row }) => updateOne(world.releases, where, data),
+      updateMany: async ({ data, where }: { data: Row; where: Row }) => {
+        const rows = world.releases.filter((release) => matches(release, where));
+        for (const row of rows) Object.assign(row, defined(data));
+        return { count: rows.length };
+      },
     },
     settings: {
       findUnique: async ({ where }: { where: Row }) =>

@@ -1,3 +1,4 @@
+import type { ReleaseStatus } from "~/lib/release-status";
 import { agentError, authenticateAgent } from "~/server/agent/auth";
 import { statusRequestSchema } from "~/server/agent/protocol";
 import { db } from "~/server/db";
@@ -28,14 +29,22 @@ export async function POST(request: Request) {
     // Status is re-sent periodically; only a changed outcome counts as a new apply.
     const releaseChanged = !!report.applyResult && !!attempted && attempted.status !== report.applyResult;
     if (releaseChanged) {
+      const applied = report.applyResult === "applied";
       await tx.release.update({
         data: {
-          appliedAt: report.applyResult === "applied" ? now : undefined,
-          error: report.applyResult === "applied" ? null : (report.error ?? null),
-          status: report.applyResult!,
+          appliedAt: applied ? now : undefined,
+          error: applied ? null : (report.error ?? null),
+          status: report.applyResult! satisfies ReleaseStatus,
         },
         where: { id: attempted.id },
       });
+      if (applied) {
+        // Older releases still waiting were never applied and now never will be.
+        await tx.release.updateMany({
+          data: { status: "superseded" satisfies ReleaseStatus },
+          where: { id: { lt: attempted.id }, SiteId: agent.siteId, status: "pending" satisfies ReleaseStatus },
+        });
+      }
     }
     const applyChanged =
       releaseChanged || report.applyResult !== agent.lastApplyStatus || (report.error ?? null) !== agent.lastApplyError;

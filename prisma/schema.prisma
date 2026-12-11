@@ -148,7 +148,7 @@ model Agent {
   appliedReleaseId Int?
   appliedRelease   Release? @relation(fields: [appliedReleaseId], references: [id], onDelete: SetNull)
   appliedHash      String?
-  // applied | failed | rolled_back
+  // ApplyResult (src/lib/release-status.ts): applied | failed | rolled_back
   lastApplyStatus  String?
   lastApplyError   String?
   lastApplyAt      DateTime?
@@ -186,7 +186,7 @@ model Release {
   createdBy   User     @relation(fields: [createdById], references: [id])
   hash        String
   data        String
-  // pending | applied | failed | rolled_back
+  // ReleaseStatus (src/lib/release-status.ts): pending | applied | failed | rolled_back | superseded
   status      String    @default("pending")
   appliedAt   DateTime?
   // stderr / reason the agent reported when this release failed or was rolled back

@@ -127,7 +127,8 @@ non-negative integers.
 
 Responses: `204` (no body) on success; `400` if the body fails validation. The master updates the site's
 `Agent` row and sets `Release.status`/`appliedAt` for `attemptedReleaseId` from `applyResult`
-(`applied` → `applied`, `failed` → `failed`, `rolled_back` → `rolled_back`).
+(`applied` → `applied`, `failed` → `failed`, `rolled_back` → `rolled_back`). When a release is applied, the
+site's older releases still `pending` become `superseded`: they were never applied and never will be.
 
 The agent POSTs status on every SSE connect, after every apply attempt (including rollback), and periodically
 (default every 60 s).

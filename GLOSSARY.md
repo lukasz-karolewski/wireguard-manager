@@ -30,7 +30,8 @@ The explicit admin action that creates a new Release for a Site.
 _Avoid_: Sync, publish, push
 
 **Release status**:
-The outcome of applying a Release on its Site: pending, applied, failed, or rolled back.
+The outcome of applying a Release on its Site: pending, applied, failed, or rolled back — or superseded, when
+it was never applied and a newer Release of the Site has been applied since.
 _Avoid_: Deploy status, sync state
 
 **Agent**:

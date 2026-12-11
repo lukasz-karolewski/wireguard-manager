@@ -1,5 +1,6 @@
 import type { FC } from "react";
 
+import type { ReleaseStatus } from "~/lib/release-status";
 import { Badge } from "../ui/badge";
 
 const RELEASE_STATUSES = {
@@ -7,10 +8,11 @@ const RELEASE_STATUSES = {
   failed: { label: "Failed", variant: "danger" },
   pending: { label: "Pending", variant: "neutral" },
   rolled_back: { label: "Rolled back", variant: "warning" },
-} as const;
+  superseded: { label: "Superseded", variant: "neutral" },
+} as const satisfies Record<ReleaseStatus, { label: string; variant: string }>;
 
-/** The outcome an agent reported for a release: pending | applied | failed | rolled_back. */
-export const ReleaseStatusBadge: FC<{ status: string }> = ({ status }) => {
-  const known = RELEASE_STATUSES[status as keyof typeof RELEASE_STATUSES];
-  return <Badge variant={known?.variant ?? "neutral"}>{known?.label ?? status}</Badge>;
+/** A release's status: pending, the outcome its agent reported, or superseded by a newer applied release. */
+export const ReleaseStatusBadge: FC<{ status: ReleaseStatus }> = ({ status }) => {
+  const { label, variant } = RELEASE_STATUSES[status];
+  return <Badge variant={variant}>{label}</Badge>;
 };

@@ -66,6 +66,33 @@ describe("POST /api/agent/status", () => {
     expect(releaseById(HUB_RELEASE_ID)).toMatchObject({ appliedAt: NOW, status: "applied" });
   });
 
+  test("applying a release supersedes the site's older pending releases, not newer ones or other sites'", async () => {
+    const pending = (id: number, SiteId: number) => ({
+      appliedAt: null,
+      data: "[Interface]\n",
+      hash: "c".repeat(64),
+      id,
+      SiteId,
+      status: "pending",
+    });
+    world.releases.push(pending(40, 1), pending(44, 1), pending(39, 2));
+
+    expect((await postStatus(status("applied"))).status).toBe(204);
+
+    expect(releaseById(40)).toMatchObject({ status: "superseded" });
+    expect(releaseById(HUB_PREVIOUS_RELEASE_ID)).toMatchObject({ status: "applied" });
+    expect(releaseById(44)).toMatchObject({ status: "pending" });
+    expect(releaseById(39)).toMatchObject({ status: "pending" });
+  });
+
+  test("a failed report supersedes nothing", async () => {
+    world.releases.push({ appliedAt: null, data: "", hash: "c".repeat(64), id: 40, SiteId: 1, status: "pending" });
+
+    expect((await postStatus(status("failed"))).status).toBe(204);
+
+    expect(releaseById(40)).toMatchObject({ status: "pending" });
+  });
+
   test("a failed report marks the attempted release failed and keeps the error", async () => {
     const report = status("failed");
     expect((await postStatus(report)).status).toBe(204);

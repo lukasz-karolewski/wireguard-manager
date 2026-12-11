@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 
+import { applyResultSchema } from "~/lib/release-status";
 import { interfaceNameSchema } from "~/server/utils/validators";
 
 export { interfaceNameSchema };
@@ -43,8 +44,7 @@ export const releaseResponseSchema = z.object({
 });
 export type ReleaseResponse = z.infer<typeof releaseResponseSchema>;
 
-export const applyResultSchema = z.enum(["applied", "failed", "rolled_back"]);
-export type ApplyResult = z.infer<typeof applyResultSchema>;
+export { type ApplyResult, applyResultSchema } from "~/lib/release-status";
 
 export const peerStatusSchema = z.object({
   endpoint: z.string().min(1).nullable(),

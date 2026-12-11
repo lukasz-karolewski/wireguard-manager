@@ -2,6 +2,7 @@ import "server-only";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { applyResultSchema, releaseStatusSchema } from "~/lib/release-status";
 import { generateCredential, hashCredential } from "~/server/agent/credential";
 import { closeSiteStreams } from "~/server/agent/events";
 import {
@@ -109,7 +110,11 @@ export const agentRouter = createTRPCRouter({
       take: RELEASE_LIST_LIMIT,
       where: { SiteId: input.siteId },
     });
-    return releases.map(({ createdBy, ...release }) => ({ ...release, createdBy: createdBy.name }));
+    return releases.map(({ createdBy, status, ...release }) => ({
+      ...release,
+      createdBy: createdBy.name,
+      status: releaseStatusSchema.parse(status),
+    }));
   }),
 
   /**
@@ -153,7 +158,11 @@ export const agentRouter = createTRPCRouter({
       drift: agent.driftDetected,
       enrolledAt: agent.enrolledAt,
       lastApply: agent.lastApplyStatus
-        ? { at: agent.lastApplyAt, error: agent.lastApplyError, status: agent.lastApplyStatus }
+        ? {
+            at: agent.lastApplyAt,
+            error: agent.lastApplyError,
+            status: applyResultSchema.parse(agent.lastApplyStatus),
+          }
         : null,
       lastSeenAt: agent.lastSeenAt,
       online: agent.connected && agent.revokedAt === null,
