@@ -1,0 +1,137 @@
+# Migrating sites to the agent
+
+This guide moves existing SSH-managed sites to `wg-agent` (see
+[ADR 0001](adr/0001-agent-based-config-distribution.md)). Each site is migrated on its own; un-migrated sites
+keep working as before until you get to them. Wire-level details live in [agent-protocol.md](agent-protocol.md).
+
+Do the **hub first**: every other site's agent reaches wireguard-manager through the hub.
+
+## Before you start
+
+- wireguard-manager is running a version with agent support, and you can sign in.
+- **Settings → Agent endpoint** is set to the hub's tunnel address plus the published port, e.g.
+  `http://10.13.1.1:8888`. It must be reachable from every site through the tunnel, and must not be exposed
+  outside the tunnel/LAN.
+- On each site: root access, systemd, `curl`, `sha256sum` and `wireguard-tools` (`wg-quick`), on x86_64 or
+  aarch64.
+- Console (or out-of-band) access to the site, in case the tunnel does not come back. See
+  [Recovery](#recovery).
+
+## Per-site migration
+
+1. **Install the agent, adopting the existing key.** On the site:
+
+   ```sh
+   curl -fsSL https://github.com/lukasz-karolewski/wireguard-manager/releases/latest/download/install.sh \
+     | sudo bash -s -- --adopt            # add --interface wg1 if the site does not use wg0
+   ```
+
+   `--adopt` copies the `PrivateKey` from `/etc/wireguard/<interface>.conf` into `/etc/wg-agent/private.key`,
+   so the site keeps its public key and no other site needs to change. The installer also disables the old
+   `wireguard-reload.path` watcher if present, and prints the site's public key. The running tunnel is not
+   touched yet.
+
+2. **Enroll in the UI.** Open the site, choose **Enroll agent**, paste the public key. For an adopted key it
+   matches the key wireguard-manager already has. The dialog shows a one-line bootstrap bundle.
+
+3. **Apply the bundle.** On the site:
+
+   ```sh
+   sudo wg-agent enroll <bundle>
+   ```
+
+   This writes `/etc/wireguard/<interface>.conf` (keeping the previous file as `<interface>.conf.bak`), saves
+   the agent configuration and credential in `/etc/wg-agent/`, and enables and restarts
+   `wg-quick@<interface>` and `wg-agent.service`. Expect a brief tunnel restart.
+
+4. **Verify the agent is online.** The site page shows the agent as online, with its version and peer status.
+   If it stays offline, see [Troubleshooting](#troubleshooting).
+
+5. **Deploy.** Click **Deploy** on the site. The release should go to **applied**. From now on changes reach
+   the site only through Deploy; wireguard-manager clears the site's private key from its database once the
+   agent is enrolled.
+
+### The hub
+
+The hub's agent runs on the same host as the wireguard-manager container. With the shipped
+`docker-compose.yaml`, connections to `127.0.0.1` reach the container from the Docker bridge gateway
+(`172.17.0.1`), which fails the source-IP check. Either:
+
+- keep the Agent endpoint pointed at the hub's **tunnel address** (e.g. `http://10.13.1.1:8888`), which the
+  hub's agent then connects from — the recommended setup; or
+- set `AGENT_SOURCE_IP_CHECK=off` in the container environment, in which case agents are authenticated by
+  their credential alone.
+
+Details: [agent-protocol.md → Source IP behind Docker](agent-protocol.md#source-ip-behind-docker).
+
+## Re-keying a site
+
+To replace a site's key pair (suspected key compromise, or a site rebuilt from scratch):
+
+1. On the site: `curl -fsSL .../install.sh | sudo bash -s -- --fresh-key`. It generates a new private key and
+   prints the new public key.
+2. In the UI, **Enroll agent** again with the new public key, and run the `wg-agent enroll <bundle>` it shows.
+3. **Deploy every other site** that peers with this one (for a spoke: at least the hub; for the hub: every
+   site), so their configs carry the new public key. Until then those peers cannot handshake with the re-keyed
+   site.
+
+Re-keying the hub cuts every spoke's tunnel until that spoke is redeployed, and spokes reach
+wireguard-manager through the hub, so they cannot receive that redeploy over the tunnel. Re-key the hub only
+with console access to the spokes, and plan to update each spoke's hub peer key by hand (or restore the
+spoke's tunnel, then Deploy it).
+
+## Upgrading the agent
+
+Re-run the installer without key options on an enrolled site:
+
+```sh
+curl -fsSL https://github.com/lukasz-karolewski/wireguard-manager/releases/latest/download/install.sh | sudo bash
+```
+
+It replaces the binary and unit, restarts `wg-agent.service`, and keeps keys and configuration. To install a
+specific version, set `WG_AGENT_VERSION=agent-v1.2.3` (pass it through `sudo`, e.g.
+`... | sudo WG_AGENT_VERSION=agent-v1.2.3 bash`).
+
+## Recovery
+
+- **Automatic rollback.** After applying a release, the agent must reconnect to wireguard-manager within ~90s;
+  otherwise it restores the previous config and reports the release as rolled back.
+- **Manual rollback.** The previous config is kept next to the live one. With console access:
+
+  ```sh
+  sudo cp /etc/wireguard/wg0.conf.bak /etc/wireguard/wg0.conf
+  sudo systemctl restart wg-quick@wg0
+  ```
+
+  Then fix the site in the UI and Deploy again. wireguard-manager will report drift until the next applied
+  release.
+- **A config that breaks the tunnel and survives rollback** (e.g. a bad `PostUp` that also cuts the console
+  network path) needs console access to fix; there is no remote path while the tunnel is down.
+- **Lost or revoked credential.** Revoke (if needed) and re-enroll from the UI, then run the new
+  `wg-agent enroll <bundle>`. The key is kept unless you re-run the installer with `--fresh-key`.
+
+## Troubleshooting
+
+- Agent logs: `journalctl -u wg-agent -f`. Tunnel: `journalctl -u wg-quick@wg0` and `sudo wg show`.
+- **401 / "needs re-enrollment"**: the credential was revoked or rotated; re-enroll the site.
+- **403**: the source-IP check rejected the request — the agent is not connecting from the site's tunnel
+  address. For the hub, see [The hub](#the-hub); behind rootless Docker, Docker Desktop or a NAT'ing reverse
+  proxy, set `AGENT_SOURCE_IP_CHECK=off`.
+- **Cannot connect**: check that the Agent endpoint is reachable from the site through the tunnel
+  (`curl -s http://10.13.1.1:8888/` from the site) and that `wg show` reports a recent handshake with the hub.
+- **Drift reported**: `/etc/wireguard/<interface>.conf` was edited outside wireguard-manager. Make the change in
+  the UI and Deploy; the agent never overwrites drift on its own.
+
+## Agent releases
+
+Agent binaries are published as GitHub releases by `.github/workflows/agent.yaml` when a tag matching
+`agent-v*` (e.g. `agent-v0.1.0`) is pushed. Each release carries `wg-agent-linux-amd64`,
+`wg-agent-linux-arm64`, `wg-agent.service`, `install.sh` and `SHA256SUMS` (covering the binaries and the unit;
+the installer verifies them). The binary reports the tag as its version (`wg-agent version` →
+`agent-v0.1.0`), which is also the value `WG_AGENT_VERSION` accepts.
+
+The installer downloads from `releases/latest/download/`, and GitHub resolves "latest" to the most recent
+non-draft, non-prerelease release. The app itself ships as a Docker image (`lkarolewski/wg-manager`), not as
+GitHub releases, so agent releases are the only releases and the workflow marks each one `--latest`. If GitHub
+releases are ever created for the app, they must be created with `--latest=false` so the stable installer URL
+keeps serving the agent.
