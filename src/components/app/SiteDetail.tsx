@@ -105,7 +105,7 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
           Edit
         </Button>
         <NextLink className={buttonVariants({ variant: "ghost" })} href={`/sites/${data.site.id}/versions`}>
-          Versions
+          Release history
         </NextLink>
         {!data.site.isDefault && (
           <Button
