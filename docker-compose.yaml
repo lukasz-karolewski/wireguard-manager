@@ -18,7 +18,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - /etc/wireguard:/etc/wireguard
-      - ./db:/app/prisma/db
+      - ./db:/app/db
       - ~/.ssh:/home/node/.ssh:ro
     ports:
       - "8888:3000"
