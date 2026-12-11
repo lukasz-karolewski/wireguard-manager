@@ -25,7 +25,7 @@ EXPOSE 3000
 FROM base AS build
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --include=dev
 
 COPY . .
 ENV SKIP_ENV_VALIDATION=true
