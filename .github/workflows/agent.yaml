@@ -4,8 +4,9 @@ name: Agent
 # GitHub release when an `agent-v*` tag is pushed (e.g. `agent-v0.1.0`).
 #
 # Release asset contract (agent/install.sh depends on these names):
-#   wg-agent-linux-amd64, wg-agent-linux-arm64, wg-agent.service, install.sh,
-#   SHA256SUMS (sha256sum format, covering the two binaries and the unit).
+#   wg-agent-linux-amd64, wg-agent-linux-arm64, wg-agent-linux-arm (GOARM=6, for
+#   32-bit Raspberry Pi OS), wg-agent.service, install.sh,
+#   SHA256SUMS (sha256sum format, covering the three binaries and the unit).
 #
 # Agent releases are marked "latest" so that
 # https://github.com/<repo>/releases/latest/download/<asset> always serves the
@@ -80,8 +81,8 @@ jobs:
           GOOS: linux
         run: |
           mkdir -p ../dist
-          for arch in amd64 arm64; do
-            GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.version=$TAG" \
+          for arch in amd64 arm64 arm; do
+            GOARCH="$arch" GOARM=6 go build -trimpath -ldflags "-s -w -X main.version=$TAG" \
               -o "../dist/wg-agent-linux-$arch" ./cmd/wg-agent
           done
           cp install.sh wg-agent.service ../dist/
@@ -89,7 +90,7 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum wg-agent-linux-amd64 wg-agent-linux-arm64 wg-agent.service > SHA256SUMS
+          sha256sum wg-agent-linux-amd64 wg-agent-linux-arm64 wg-agent-linux-arm wg-agent.service > SHA256SUMS
           cat SHA256SUMS
 
       - name: Create release
@@ -103,4 +104,4 @@ jobs:
             --generate-notes \
             --latest \
             --verify-tag \
-            wg-agent-linux-amd64 wg-agent-linux-arm64 wg-agent.service install.sh SHA256SUMS
+            wg-agent-linux-amd64 wg-agent-linux-arm64 wg-agent-linux-arm wg-agent.service install.sh SHA256SUMS

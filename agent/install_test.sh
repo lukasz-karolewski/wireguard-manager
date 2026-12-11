@@ -38,7 +38,8 @@ esac
 EOF
   printf '[Unit]\nDescription=fake\n' >"$release/wg-agent.service"
   printf 'unused\n' >"$release/wg-agent-linux-amd64"
-  (cd "$release" && sha256sum wg-agent-linux-amd64 wg-agent-linux-arm64 wg-agent.service >SHA256SUMS)
+  cp "$release/wg-agent-linux-arm64" "$release/wg-agent-linux-arm"
+  (cd "$release" && sha256sum wg-agent-linux-amd64 wg-agent-linux-arm64 wg-agent-linux-arm wg-agent.service >SHA256SUMS)
 
   # Stubs.
   cat >"$sb/bin/curl" <<EOF
@@ -58,7 +59,7 @@ exit 0
 EOF
   printf '#!/usr/bin/env bash\necho aarch64\n' >"$sb/bin/uname"
   printf '#!/usr/bin/env bash\nexit 0\n' >"$sb/bin/wg-quick"
-  chmod +x "$sb/bin/"* "$release/wg-agent-linux-arm64"
+  chmod +x "$sb/bin/"* "$release/wg-agent-linux-arm64" "$release/wg-agent-linux-arm"
 }
 
 run_installer() {
@@ -136,9 +137,19 @@ setup
 if run_installer; then fail "$name: expected failure"; fi
 [ ! -e "$root/usr/local/bin/wg-agent" ] || fail "$name: binary installed without checksum"
 
+for machine in armv7l armv6l; do
+  name="32-bit ARM ($machine) installs the arm binary"
+  setup
+  printf '#!/usr/bin/env bash\necho %s\n' "$machine" >"$sb/bin/uname"
+  run_installer || fail "$name: installer failed: $(cat "$out")"
+  assert_log "curl https://example.test/dl/wg-agent-linux-arm"
+  refute_log "wg-agent-linux-arm64"
+  [ -x "$root/usr/local/bin/wg-agent" ] || fail "$name: binary not installed"
+done
+
 name="unsupported architecture aborts"
 setup
-printf '#!/usr/bin/env bash\necho armv7l\n' >"$sb/bin/uname"
+printf '#!/usr/bin/env bash\necho mips\n' >"$sb/bin/uname"
 if run_installer; then fail "$name: expected failure"; fi
 assert_out "unsupported architecture"
 
