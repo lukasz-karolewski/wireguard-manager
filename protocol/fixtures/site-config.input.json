@@ -1,0 +1,39 @@
+{
+  "clients": [
+    {
+      "id": 3,
+      "name": "laptop",
+      "privateKey": "Y2xpZW50UHJpdmF0ZUtleUFBQUFBQUFBQUFBQUFBQUE=",
+      "publicKey": "bGFwdG9wUHVibGljS2V5QUFBQUFBQUFBQUFBQUFBQUE="
+    }
+  ],
+  "otherSites": [
+    {
+      "DNS": null,
+      "endpointAddress": "cabin.example.com:51820",
+      "id": 2,
+      "listenPort": 51820,
+      "localAddresses": "192.168.2.0/24",
+      "name": "cabin",
+      "piholeDNS": null,
+      "postDown": null,
+      "postUp": null,
+      "privateKey": null,
+      "publicKey": "Y2FiaW5QdWJsaWNLZXlBQUFBQUFBQUFBQUFBQUFBQUE="
+    }
+  ],
+  "settings": [{ "name": "wg_network", "value": "10.13.0.0/16" }],
+  "site": {
+    "DNS": null,
+    "endpointAddress": "hub.example.com:51820",
+    "id": 1,
+    "listenPort": 51820,
+    "localAddresses": "192.168.1.0/24",
+    "name": "hub",
+    "piholeDNS": null,
+    "postDown": "iptables -D FORWARD -i %i -j ACCEPT\niptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE",
+    "postUp": "iptables -A FORWARD -i %i -j ACCEPT\niptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE",
+    "privateKey": null,
+    "publicKey": "aHViUHVibGljS2V5QUFBQUFBQUFBQUFBQUFBQUFBQUE="
+  }
+}
