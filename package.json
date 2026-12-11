@@ -1,4 +1,10 @@
 {
+  "allowScripts": {
+    "@prisma/engines@7.10.1": true,
+    "better-sqlite3@12.11.1": true,
+    "esbuild@0.28.2": true,
+    "prisma@7.10.1": true
+  },
   "dependencies": {
     "@better-auth/prisma-adapter": "^1.7.28",
     "@ebay/nice-modal-react": "^1.2.13",
