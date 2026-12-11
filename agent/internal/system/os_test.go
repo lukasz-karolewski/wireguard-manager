@@ -44,7 +44,7 @@ echo "Job for wg-quick@wg0.service failed." >&2; exit 1`,
 
 func TestSyncConfFeedsStrippedConfigToWgSyncconf(t *testing.T) {
 	log := fakeBins(t)
-	if err := (system.OS{}).SyncConf(context.Background(), "wg0"); err != nil {
+	if err := (system.OS{TempDir: t.TempDir()}).SyncConf(context.Background(), "wg0"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(log)
@@ -52,6 +52,29 @@ func TestSyncConfFeedsStrippedConfigToWgSyncconf(t *testing.T) {
 	if lines[0] != "wg-quick strip wg0" || !strings.HasPrefix(lines[1], "wg syncconf wg0 ") ||
 		lines[2] != "[Interface]" || lines[3] != "ListenPort = 51820" {
 		t.Fatalf("unexpected calls:\n%s", got)
+	}
+}
+
+// Ubuntu's AppArmor profile for wg only lets it read files under
+// /etc/wireguard, so the stripped config must be written there, not to /tmp.
+func TestSyncConfWritesStrippedConfigInsideTheWireGuardDir(t *testing.T) {
+	log := fakeBins(t)
+	wgDir := t.TempDir()
+	if err := (system.OS{TempDir: wgDir}).SyncConf(context.Background(), "wg0"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(log)
+	var path string
+	for _, line := range strings.Split(string(got), "\n") {
+		if rest, ok := strings.CutPrefix(line, "wg syncconf wg0 "); ok {
+			path = rest
+		}
+	}
+	if filepath.Dir(path) != wgDir {
+		t.Fatalf("wg syncconf got %q, want a file directly in %s", path, wgDir)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("temp file %s was not removed (stat err: %v)", path, err)
 	}
 }
 

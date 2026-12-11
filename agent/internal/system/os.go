@@ -15,7 +15,12 @@ import (
 )
 
 // OS implements agent.System and enroll.System on the host.
-type OS struct{}
+type OS struct {
+	// TempDir holds SyncConf's short-lived stripped config. Empty means
+	// config.WireGuardDir: Ubuntu's AppArmor profile for wg only allows reads
+	// under /etc/wireguard, so a file in /tmp fails with "fopen: Permission denied".
+	TempDir string
+}
 
 func (OS) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
 
@@ -35,12 +40,17 @@ func (OS) EnableAndRestart(ctx context.Context, unit string) error {
 }
 
 // SyncConf runs `wg syncconf <iface> <(wg-quick strip <iface>)`.
-func (OS) SyncConf(ctx context.Context, iface string) error {
+func (o OS) SyncConf(ctx context.Context, iface string) error {
 	stripped, err := run(ctx, "wg-quick", "strip", iface)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp("", "wg-agent-strip-*.conf")
+	dir := o.TempDir
+	if dir == "" {
+		dir = config.WireGuardDir
+	}
+	// Dot-prefixed and not *.conf, so wg-quick never mistakes it for an interface.
+	tmp, err := os.CreateTemp(dir, ".wg-agent-strip-*")
 	if err != nil {
 		return err
 	}
