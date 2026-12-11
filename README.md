@@ -25,16 +25,11 @@ Setup has 2 main steps:
 
 #### Deploy in the main site using docker-compose.yaml
 
-    version: '3'
-    services:
-        wireguard:
-            image: lukasz-karolewski/wireguard-manager
-            volumes:
-            - /etc/wireguard:/config
-            ports:
-            - "80:80"
-            - "443:443"
-        # pihole:
+Only `docker-compose.yaml` (plus an `.env` with `AUTH_SECRET`, `AUTH_URL`, `GOOGLE_ID`, `GOOGLE_SECRET`) is needed on the host; no source checkout. Both the migration job and the app run from the published `lkarolewski/wg-manager` image, so they are always the same version.
+
+    docker compose pull && docker compose up -d
+
+Every green CI run on `master` publishes `lkarolewski/wg-manager:latest` and `:vYY.MM.DD.<sha>`. To pin a version, set `WG_MANAGER_TAG=v26.12.11.abc1234` in `.env`.
 
 #### Auto reload wireguard
 

@@ -1,33 +1,35 @@
 name: build and publish
 
+# Publish an image for every master commit that passes CI.
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 jobs:
-  validate-tag:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Ensure tag is on master
-        run: |
-          git fetch origin master
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/master
-
   prepare:
-    needs: validate-tag
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - name: Create Version
         id: version
-        run: echo "version=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "version=v$(date -u +'%y.%m.%d').${SHA::7}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -42,6 +44,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -80,6 +84,8 @@ jobs:
             --platform ${{ matrix.platform }} \
             --build-arg VERSION=${{ needs.prepare.outputs.version }} \
             --build-arg BUILDKIT_INLINE_CACHE=1 \
+            --label org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }} \
+            --label org.opencontainers.image.version=${{ needs.prepare.outputs.version }} \
             --push \
             --tag lkarolewski/wg-manager:build-${{ steps.platform.outputs.platform }}-${{ needs.prepare.outputs.version }} \
             --file ./Dockerfile ./

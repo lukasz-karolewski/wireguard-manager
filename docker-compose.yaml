@@ -1,17 +1,17 @@
+# Pin a specific build with WG_MANAGER_TAG (e.g. v26.12.11.abc1234); defaults to latest.
+# Update: docker compose pull && docker compose up -d
 services:
   wireguard-migrations:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: migrator
+    image: lkarolewski/wg-manager:${WG_MANAGER_TAG:-latest}
     restart: "no"
+    command: ["prisma", "migrate", "deploy", "--config", "prisma.docker.config.mjs"]
     volumes:
       - ./db:/app/db
     environment:
       - DATABASE_URL=${DATABASE_URL-file:./db/prod.db}
 
   wireguard:
-    image: lkarolewski/wg-manager:latest
+    image: lkarolewski/wg-manager:${WG_MANAGER_TAG:-latest}
     restart: unless-stopped
     depends_on:
       wireguard-migrations:
