@@ -20,6 +20,14 @@ const matches = (row: Row, where: Row) =>
 
 const defined = (data: Row) => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
 
+/** Supports a single-field `orderBy` over numeric columns, which is all the agent API needs. */
+const sortRows = (rows: Row[], orderBy?: Record<string, "asc" | "desc">) => {
+  const [field, direction] = Object.entries(orderBy ?? {})[0] ?? [];
+  if (!field) return rows;
+  const sign = direction === "desc" ? -1 : 1;
+  return [...rows].sort((a, b) => sign * ((a[field] as number) - (b[field] as number)));
+};
+
 export function createFakeDb(world: FakeAgentWorld) {
   const updateOne = (rows: Row[], where: Row, data: Row) => {
     const row = rows.find((candidate) => matches(candidate, where));
@@ -34,8 +42,11 @@ export function createFakeDb(world: FakeAgentWorld) {
       update: async ({ data, where }: { data: Row; where: Row }) => updateOne(world.agents, where, data),
     },
     release: {
-      findFirst: async ({ where }: { where: Row }) => {
-        const release = world.releases.find((candidate) => matches(candidate, where));
+      findFirst: async ({ orderBy, where }: { orderBy?: Record<string, "asc" | "desc">; where: Row }) => {
+        const release = sortRows(
+          world.releases.filter((candidate) => matches(candidate, where)),
+          orderBy,
+        )[0];
         if (!release) return null;
         return { ...release, Site: world.sites.find((site) => site.id === release.SiteId) };
       },
