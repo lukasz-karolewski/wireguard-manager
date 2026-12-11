@@ -25,6 +25,12 @@ EXPOSE 3000
 # ---- Dependencies, Copy Files/Build ----
 FROM base AS build
 
+# Toolchain for native addons (better-sqlite3) when no prebuilt binary is
+# available for this Node version/arch. Build stage only.
+RUN apt-get update -y && \
+    apt-get install -y --no-install-recommends python3 make g++ && \
+    rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 # Build tooling (typescript, tailwind, ...) lives in devDependencies; the
 # release stage only copies the standalone output, so they don't ship.
