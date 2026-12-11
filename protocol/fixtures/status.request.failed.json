@@ -1,0 +1,10 @@
+{
+  "agentVersion": "0.1.0",
+  "appliedHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "appliedReleaseId": 41,
+  "applyResult": "failed",
+  "attemptedReleaseId": 42,
+  "drift": false,
+  "error": "wg-quick: `wg0' already exists\nLine unrecognized: `Addres=10.13.1.1/16'",
+  "peers": []
+}

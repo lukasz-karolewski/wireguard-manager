@@ -1,0 +1,10 @@
+{
+  "agentVersion": "0.1.0",
+  "appliedHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "appliedReleaseId": 41,
+  "applyResult": "rolled_back",
+  "attemptedReleaseId": 42,
+  "drift": false,
+  "error": "master unreachable 90s after applying release 42; restored previous config",
+  "peers": []
+}
