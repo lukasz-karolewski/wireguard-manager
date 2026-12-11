@@ -55,6 +55,7 @@ func TestDecodeBundleRejectsInvalid(t *testing.T) {
 		"leading dash iface": func(m map[string]any) { m["interfaceName"] = "-wg0" },
 		"empty config":       func(m map[string]any) { m["config"] = "" },
 		"config with key":    func(m map[string]any) { m["config"] = "[Interface]\nPrivateKey = abc\n" },
+		"negative timeout":   func(m map[string]any) { m["rollbackTimeoutSeconds"] = -1 },
 	} {
 		m := valid()
 		mutate(m)
@@ -67,5 +68,28 @@ func TestDecodeBundleRejectsInvalid(t *testing.T) {
 	}
 	if _, err := protocol.DecodeBundle("  " + encode(t, valid()) + "\n"); err != nil {
 		t.Errorf("valid bundle with surrounding whitespace: %v", err)
+	}
+}
+
+func TestDecodeBundleCarriesRollbackTimeout(t *testing.T) {
+	b, err := protocol.DecodeBundle(string(fixtures.Read(t, "bootstrap-bundle.txt")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.RollbackTimeoutSeconds != 120 {
+		t.Fatalf("rollbackTimeoutSeconds = %d, want the fixture's 120", b.RollbackTimeoutSeconds)
+	}
+
+	// A bundle without the field (older master) falls back to the default.
+	legacy := encode(t, map[string]any{
+		"version": 1, "agentEndpoint": "http://10.13.1.1:8888", "credential": "wga_x",
+		"interfaceName": "wg0", "config": "[Interface]\nAddress = 10.13.1.1/16\n",
+	})
+	b, err = protocol.DecodeBundle(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.RollbackTimeoutSeconds != 90 {
+		t.Fatalf("rollbackTimeoutSeconds = %d, want default 90", b.RollbackTimeoutSeconds)
 	}
 }

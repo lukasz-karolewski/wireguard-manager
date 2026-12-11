@@ -31,14 +31,12 @@ func Enroll(ctx context.Context, sys System, dir, encoded string) (Result, error
 		return Result{}, err
 	}
 	cfg := config.Config{
-		Dir:                    dir,
-		AgentEndpoint:          b.AgentEndpoint,
-		Credential:             b.Credential,
-		InterfaceName:          b.InterfaceName,
-		RollbackTimeoutSeconds: config.DefaultRollbackTimeoutSeconds,
-	}
-	if prev, err := config.Load(dir); err == nil {
-		cfg.RollbackTimeoutSeconds = prev.RollbackTimeoutSeconds
+		Dir:           dir,
+		AgentEndpoint: b.AgentEndpoint,
+		Credential:    b.Credential,
+		InterfaceName: b.InterfaceName,
+		// The master owns the timeout; it reaches the agent with every bundle.
+		RollbackTimeoutSeconds: b.RollbackTimeoutSeconds,
 	}
 
 	key, err := sys.ReadFile(cfg.PrivateKeyPath())

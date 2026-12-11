@@ -26,8 +26,24 @@ interface SiteDetailProps {
   releases: RouterOutputs["agent"]["getReleases"];
 }
 
+/** How often the agent's status is re-read, so it shows online/offline promptly. */
+const AGENT_STATUS_POLL_MS = 5000;
+
 export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus, data, enrollment, releases }) => {
   const router = useRouter();
+  const { data: liveAgentStatus } = api.agent.getStatus.useQuery(
+    { siteId: data.site.id },
+    { initialData: agentStatus, refetchInterval: AGENT_STATUS_POLL_MS },
+  );
+  const { mutate: setRollbackTimeout } = api.agent.setRollbackTimeout.useMutation({
+    onError: (err) => {
+      toast.error(err.message);
+    },
+    onSuccess: () => {
+      toast.success("Rollback timeout saved. Rotate the credential or re-enroll to deliver it to the agent.");
+      router.refresh();
+    },
+  });
   const refresh = () => {
     router.refresh();
   };
@@ -120,8 +136,13 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
         />
       </div>
       <div className="mb-8 flex flex-col gap-4">
-        <AgentStatusCard status={agentStatus} />
-        {agentStatus ? <AgentPeerTable peers={agentStatus.peers} /> : null}
+        <AgentStatusCard
+          onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
+            setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
+          }}
+          status={liveAgentStatus}
+        />
+        {liveAgentStatus ? <AgentPeerTable peers={liveAgentStatus.peers} /> : null}
       </div>
       <ConfigDiff leftLabel="Deployed" newValue={data.config} oldValue={data.deployedConfig} rightLabel="Generated" />
       <section className="mt-8">

@@ -2,12 +2,17 @@ import "server-only";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import type { Settings } from "~/generated/prisma/client";
 import { generateCredential, hashCredential } from "~/server/agent/credential";
 import { closeSiteStreams } from "~/server/agent/events";
-import { encodeBootstrapBundle, peerStatusSchema } from "~/server/agent/protocol";
+import {
+  type BootstrapBundle,
+  encodeBootstrapBundle,
+  peerStatusSchema,
+  rollbackTimeoutSecondsSchema,
+} from "~/server/agent/protocol";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
-import { generateWgServerConfig } from "~/server/utils/common";
+import { findSetting, findWgNetwork, loadSiteConfig } from "~/server/site-config";
+import { recordSiteAudit } from "~/server/utils/audit";
 import { ActionType } from "~/server/utils/types";
 import { wgKeySchema } from "~/server/utils/validators";
 
@@ -23,8 +28,8 @@ export const agentRouter = createTRPCRouter({
   enroll: protectedProcedure
     .input(siteInput.extend({ confirmRekey: z.boolean().optional(), publicKey: wgKeySchema }))
     .mutation(async ({ ctx, input }) => {
-      const settings = await getAgentSettings(ctx);
-      const site = await ctx.db.site.findUniqueOrThrow({ include: { clients: true }, where: { id: input.siteId } });
+      const agentEndpoint = await getAgentEndpoint(ctx);
+      const site = await ctx.db.site.findUniqueOrThrow({ where: { id: input.siteId } });
 
       const rekeyed = Boolean(site.publicKey) && site.publicKey !== input.publicKey;
       if (rekeyed && !input.confirmRekey) {
@@ -37,37 +42,39 @@ export const agentRouter = createTRPCRouter({
 
       const credential = generateCredential();
       const credentialHash = hashCredential(credential);
-      const otherSites = await ctx.db.site.findMany({ orderBy: { name: "asc" }, where: { id: { not: site.id } } });
 
-      const updatedSite = await ctx.db.$transaction(async (tx) => {
-        const updated = await tx.site.update({
+      const agent = await ctx.db.$transaction(async (tx) => {
+        await tx.site.update({
           data: { privateKey: null, publicKey: input.publicKey },
           where: { id: site.id },
         });
         const enrolledAt = new Date();
-        await tx.agent.upsert({
+        const enrolled = await tx.agent.upsert({
           create: { credentialHash, enrolledAt, siteId: site.id },
           update: { connected: false, credentialHash, enrolledAt, revokedAt: null },
           where: { siteId: site.id },
         });
-        await tx.auditLog.create({
-          data: {
-            actionType: ActionType.ENROLL,
-            changedModel: "site",
-            changedModelId: site.id,
-            createdById: ctx.session.user.id!,
-            data: JSON.stringify({ credentialHash, previousPublicKey: site.publicKey, publicKey: input.publicKey }),
-          },
+        await recordSiteAudit(tx, {
+          actionType: ActionType.ENROLL,
+          data: { credentialHash, previousPublicKey: site.publicKey, publicKey: input.publicKey },
+          siteId: site.id,
+          userId: ctx.session.user.id!,
         });
-        return updated;
+        return enrolled;
       });
       // A re-enroll replaces the credential: drop any stream still authenticated with the old one.
       closeSiteStreams(site.id);
 
-      const config = generateWgServerConfig(settings.all, updatedSite, otherSites, site.clients);
+      const { config, otherSites } = await loadSiteConfig(ctx.db, site.id);
 
       return {
-        command: enrollCommand(settings.agentEndpoint, credential, config, updatedSite.interfaceName),
+        command: enrollCommand({
+          agentEndpoint,
+          config,
+          credential,
+          interfaceName: site.interfaceName,
+          rollbackTimeoutSeconds: agent.rollbackTimeoutSeconds,
+        }),
         rekeyed,
         // Every other site renders this site as a peer, so its deployed config still carries the old key.
         sitesNeedingRedeploy: rekeyed ? otherSites.map(({ id, name }) => ({ id, name })) : [],
@@ -89,7 +96,7 @@ export const agentRouter = createTRPCRouter({
    */
   getReleases: protectedProcedure.input(siteInput).query(async ({ ctx, input }) => {
     const releases = await ctx.db.release.findMany({
-      orderBy: { createdAt: "desc" },
+      orderBy: { id: "desc" },
       select: {
         appliedAt: true,
         createdAt: true,
@@ -123,6 +130,7 @@ export const agentRouter = createTRPCRouter({
         lastSeenAt: true,
         peerStatus: true,
         revokedAt: true,
+        rollbackTimeoutSeconds: true,
         version: true,
       },
       where: { siteId: input.siteId },
@@ -159,6 +167,7 @@ export const agentRouter = createTRPCRouter({
         txBytes: peer.txBytes,
       })),
       revokedAt: agent.revokedAt,
+      rollbackTimeoutSeconds: agent.rollbackTimeoutSeconds,
       version: agent.version,
     };
   }),
@@ -169,15 +178,7 @@ export const agentRouter = createTRPCRouter({
 
     const result = await ctx.db.$transaction(async (tx) => {
       await tx.agent.update({ data: { connected: false, revokedAt: new Date() }, where: { siteId: input.siteId } });
-      await tx.auditLog.create({
-        data: {
-          actionType: ActionType.REVOKE,
-          changedModel: "site",
-          changedModelId: input.siteId,
-          createdById: ctx.session.user.id!,
-          data: "",
-        },
-      });
+      await recordSiteAudit(tx, { actionType: ActionType.REVOKE, siteId: input.siteId, userId: ctx.session.user.id! });
       return { revoked: true };
     });
     // The revoked credential must not keep a live stream open.
@@ -190,36 +191,61 @@ export const agentRouter = createTRPCRouter({
    * `wg-agent enroll <bundle>` command carrying the new credential.
    */
   rotateCredential: protectedProcedure.input(siteInput).mutation(async ({ ctx, input }) => {
-    await getEnrolledAgent(ctx, input.siteId);
-    const settings = await getAgentSettings(ctx);
-    const site = await ctx.db.site.findUniqueOrThrow({ include: { clients: true }, where: { id: input.siteId } });
-    const otherSites = await ctx.db.site.findMany({ where: { id: { not: site.id } } });
+    const agent = await getEnrolledAgent(ctx, input.siteId);
+    const agentEndpoint = await getAgentEndpoint(ctx);
+    const { config, site } = await loadSiteConfig(ctx.db, input.siteId);
 
     const credential = generateCredential();
     const credentialHash = hashCredential(credential);
 
     await ctx.db.$transaction(async (tx) => {
       await tx.agent.update({ data: { credentialHash, revokedAt: null }, where: { siteId: site.id } });
-      await tx.auditLog.create({
-        data: {
-          actionType: ActionType.ROTATE_CREDENTIAL,
-          changedModel: "site",
-          changedModelId: site.id,
-          createdById: ctx.session.user.id!,
-          data: JSON.stringify({ credentialHash }),
-        },
+      await recordSiteAudit(tx, {
+        actionType: ActionType.ROTATE_CREDENTIAL,
+        data: { credentialHash },
+        siteId: site.id,
+        userId: ctx.session.user.id!,
       });
     });
     // The old credential must not keep a live stream open.
     closeSiteStreams(site.id);
 
-    const config = generateWgServerConfig(settings.all, site, otherSites, site.clients);
-    return { command: enrollCommand(settings.agentEndpoint, credential, config, site.interfaceName) };
+    return {
+      command: enrollCommand({
+        agentEndpoint,
+        config,
+        credential,
+        interfaceName: site.interfaceName,
+        rollbackTimeoutSeconds: agent.rollbackTimeoutSeconds,
+      }),
+    };
   }),
+
+  /**
+   * Sets how long a site's agent waits to re-establish its stream after an apply before rolling back. The agent
+   * reads it from its bootstrap bundle, so the new value reaches it with the next enroll or credential rotation.
+   */
+  setRollbackTimeout: protectedProcedure
+    .input(siteInput.extend({ rollbackTimeoutSeconds: rollbackTimeoutSecondsSchema }))
+    .mutation(async ({ ctx, input }) => {
+      await getEnrolledAgent(ctx, input.siteId);
+      const { rollbackTimeoutSeconds } = input;
+
+      return ctx.db.$transaction(async (tx) => {
+        await tx.agent.update({ data: { rollbackTimeoutSeconds }, where: { siteId: input.siteId } });
+        await recordSiteAudit(tx, {
+          actionType: ActionType.UPDATE,
+          data: { rollbackTimeoutSeconds },
+          siteId: input.siteId,
+          userId: ctx.session.user.id!,
+        });
+        return { rollbackTimeoutSeconds };
+      });
+    }),
 });
 
-function enrollCommand(agentEndpoint: string, credential: string, config: string, interfaceName: string) {
-  return `wg-agent enroll ${encodeBootstrapBundle({ agentEndpoint, config, credential, interfaceName, version: 1 })}`;
+function enrollCommand(bundle: Omit<BootstrapBundle, "version">) {
+  return `wg-agent enroll ${encodeBootstrapBundle({ ...bundle, version: 1 })}`;
 }
 
 async function getEnrolledAgent(ctx: TrpcContext, siteId: number) {
@@ -230,21 +256,21 @@ async function getEnrolledAgent(ctx: TrpcContext, siteId: number) {
   return agent;
 }
 
-/** Settings a bootstrap bundle needs; enrollment is blocked until both are configured. */
-async function getAgentSettings(ctx: TrpcContext): Promise<{ agentEndpoint: string; all: Settings[] }> {
-  const all = await ctx.db.settings.findMany();
-  const agentEndpoint = all.find((setting) => setting.name === "agent_endpoint")?.value;
+/** The Agent endpoint a bootstrap bundle points at; enrollment is blocked until it and the network are configured. */
+async function getAgentEndpoint(ctx: TrpcContext): Promise<string> {
+  const settings = await ctx.db.settings.findMany();
+  const agentEndpoint = findSetting(settings, "agent_endpoint");
   if (!agentEndpoint) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "Set the Agent endpoint in Settings before enrolling an agent.",
     });
   }
-  if (!all.some((setting) => setting.name === "wg_network")) {
+  if (!findWgNetwork(settings)) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "Set the WireGuard network in Settings before enrolling an agent.",
     });
   }
-  return { agentEndpoint, all };
+  return agentEndpoint;
 }

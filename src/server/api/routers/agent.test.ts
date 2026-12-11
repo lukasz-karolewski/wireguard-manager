@@ -23,7 +23,11 @@ type FixtureInput = {
   site: Record<string, unknown> & { id: number; publicKey: string };
 };
 const fixture = JSON.parse(readFixture("site-config.input.json")) as FixtureInput;
-const fixtureBundle = JSON.parse(readFixture("bootstrap-bundle.json")) as Record<string, unknown>;
+const fixtureBundle = JSON.parse(readFixture("bootstrap-bundle.json")) as Record<string, unknown> & {
+  rollbackTimeoutSeconds: number;
+};
+/** The fixture bundle's rollback timeout, as configured on the hub's agent. */
+const ROLLBACK_TIMEOUT = fixtureBundle.rollbackTimeoutSeconds;
 
 const HUB_KEY = fixture.site.publicKey;
 // Real-format WireGuard public key, different from the hub's stored one
@@ -43,14 +47,20 @@ function createDb(options: Options = {}) {
   const db = {
     $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(db)),
     agent: {
-      findUnique: vi.fn().mockResolvedValue(options.agent ?? null),
+      // Like the real column, every agent row has a rollback timeout.
+      findUnique: vi
+        .fn()
+        .mockResolvedValue(options.agent ? { rollbackTimeoutSeconds: ROLLBACK_TIMEOUT, ...options.agent } : null),
       update: vi.fn((args: { data: object }) => Promise.resolve({ ...options.agent, ...args.data })),
-      upsert: vi.fn((args: { create: object }) => Promise.resolve({ id: 1, ...args.create })),
+      upsert: vi.fn((args: { create: object }) =>
+        Promise.resolve({ id: 1, rollbackTimeoutSeconds: ROLLBACK_TIMEOUT, ...options.agent, ...args.create }),
+      ),
     },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
     settings: { findMany: vi.fn().mockResolvedValue(options.settings ?? [...fixture.settings, AGENT_ENDPOINT]) },
     site: {
       findMany: vi.fn().mockResolvedValue(fixture.otherSites.map((s) => ({ ...s, interfaceName: "wg0" }))),
+      findUnique: vi.fn().mockResolvedValue(site),
       findUniqueOrThrow: vi.fn().mockResolvedValue(site),
       update: vi.fn((args: { data: object }) => Promise.resolve({ ...site, ...args.data })),
     },
@@ -203,6 +213,14 @@ describe("agent.enroll", () => {
 });
 
 describe("agent.rotateCredential", () => {
+  test("the fresh enroll command carries the agent's configured rollback timeout", async () => {
+    const db = createDb({ agent: { credentialHash: "old", revokedAt: null, rollbackTimeoutSeconds: 300, siteId: 1 } });
+
+    const { command } = await createCaller(db).rotateCredential({ siteId: 1 });
+
+    expect(bundleFrom(command).rollbackTimeoutSeconds).toBe(300);
+  });
+
   test("issues a new credential, replaces the stored hash and returns a fresh enroll command", async () => {
     const db = createDb({ agent: { credentialHash: "old", revokedAt: null, siteId: 1 } });
 
@@ -232,6 +250,36 @@ describe("agent.rotateCredential", () => {
     await expect(createCaller(db).rotateCredential({ siteId: 1 })).rejects.toMatchObject({
       code: "PRECONDITION_FAILED",
     });
+    expectNoWrites(db);
+  });
+});
+
+describe("agent.setRollbackTimeout", () => {
+  test("stores the new timeout for the site's agent and records it in the audit log", async () => {
+    const db = createDb({ agent: { revokedAt: null, rollbackTimeoutSeconds: 90, siteId: 1 } });
+
+    const result = await createCaller(db).setRollbackTimeout({ rollbackTimeoutSeconds: 180, siteId: 1 });
+
+    expect(result).toEqual({ rollbackTimeoutSeconds: 180 });
+    expect(db.agent.update).toHaveBeenCalledWith({ data: { rollbackTimeoutSeconds: 180 }, where: { siteId: 1 } });
+    expect(db.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ actionType: ActionType.UPDATE, changedModel: "site", changedModelId: 1 }),
+    });
+  });
+
+  test.each([0, 5, 3601, 1.5])("rejects %s seconds without touching the db", async (rollbackTimeoutSeconds) => {
+    const db = createDb({ agent: { siteId: 1 } });
+
+    await expect(createCaller(db).setRollbackTimeout({ rollbackTimeoutSeconds, siteId: 1 })).rejects.toThrow();
+    expectNoWrites(db);
+  });
+
+  test("fails for a site with no enrolled agent", async () => {
+    const db = createDb({ agent: null });
+
+    await expect(createCaller(db).setRollbackTimeout({ rollbackTimeoutSeconds: 120, siteId: 1 })).rejects.toMatchObject(
+      { code: "NOT_FOUND" },
+    );
     expectNoWrites(db);
   });
 });
@@ -306,7 +354,7 @@ describe("getStatus", () => {
       { endpoint: null, latestHandshake: 0, publicKey: UNKNOWN_KEY, rxBytes: 0, txBytes: 0 },
     ],
     revokedAt: null,
-    rollbackTimeoutSeconds: 90,
+    rollbackTimeoutSeconds: 240,
     siteId: 1,
     version: "0.1.0",
   };
@@ -348,6 +396,7 @@ describe("getStatus", () => {
       lastSeenAt,
       online: true,
       revokedAt: null,
+      rollbackTimeoutSeconds: 240,
       version: "0.1.0",
     });
     expect(JSON.stringify(status)).not.toContain("credentialHash");
@@ -445,7 +494,7 @@ describe("getReleases", () => {
       },
     ]);
     expect(db.release.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { createdAt: "desc" }, take: 20, where: { SiteId: 1 } }),
+      expect.objectContaining({ orderBy: { id: "desc" }, take: 20, where: { SiteId: 1 } }),
     );
   });
 });

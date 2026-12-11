@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { RouterOutputs } from "~/trpc/shared";
 import { AgentStatusCard } from "./AgentStatusCard";
@@ -19,6 +19,7 @@ const reported: AgentStatus = {
   online: true,
   peers: [],
   revokedAt: null,
+  rollbackTimeoutSeconds: 90,
   version: "0.1.0",
 };
 
@@ -79,5 +80,21 @@ describe("AgentStatusCard", () => {
     await user.click(screen.getByRole("button", { name: /copy upgrade command/i }));
 
     await expect(navigator.clipboard.readText()).resolves.toBe(UPGRADE_COMMAND);
+  });
+
+  test("shows the agent's rollback timeout and saves a new one", async () => {
+    const user = userEvent.setup();
+    const onRollbackTimeoutChange = vi.fn();
+    render(<AgentStatusCard onRollbackTimeoutChange={onRollbackTimeoutChange} status={reported} />);
+
+    const input = screen.getByRole("spinbutton", { name: /rollback timeout/i });
+    expect(input).toHaveValue(90);
+    expect(screen.getByText(/next enroll or credential rotation/i)).toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, "180");
+    await user.click(screen.getByRole("button", { name: /save rollback timeout/i }));
+
+    expect(onRollbackTimeoutChange).toHaveBeenCalledWith(180);
   });
 });

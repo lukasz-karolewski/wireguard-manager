@@ -58,7 +58,7 @@ func TestEnrollWritesConfigAndStartsServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.AgentEndpoint != b.AgentEndpoint || cfg.Credential != b.Credential || cfg.InterfaceName != "wg0" ||
-		cfg.RollbackTimeoutSeconds != config.DefaultRollbackTimeoutSeconds {
+		cfg.RollbackTimeoutSeconds != b.RollbackTimeoutSeconds {
 		t.Fatalf("saved config %+v", cfg)
 	}
 }
@@ -76,12 +76,13 @@ func TestEnrollBacksUpExistingInterfaceConfig(t *testing.T) {
 	}
 }
 
-func TestEnrollKeepsConfiguredRollbackTimeout(t *testing.T) {
+func TestEnrollTakesRollbackTimeoutFromBundle(t *testing.T) {
 	sys, dir := enrollSetup(t)
 	prev := config.Config{Dir: dir, AgentEndpoint: "http://10.0.0.1:8888", Credential: "wga_old", InterfaceName: "wg0", RollbackTimeoutSeconds: 300}
 	if err := prev.Save(); err != nil {
 		t.Fatal(err)
 	}
+	// The master owns the timeout: the bundle's value replaces the previously configured one.
 	encoded, b := fixtureBundle(t)
 	if _, err := enroll.Enroll(context.Background(), sys, dir, encoded); err != nil {
 		t.Fatal(err)
@@ -90,7 +91,7 @@ func TestEnrollKeepsConfiguredRollbackTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.RollbackTimeoutSeconds != 300 || cfg.Credential != b.Credential {
+	if cfg.RollbackTimeoutSeconds != b.RollbackTimeoutSeconds || cfg.Credential != b.Credential {
 		t.Fatalf("config %+v", cfg)
 	}
 }

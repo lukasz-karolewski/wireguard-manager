@@ -183,6 +183,7 @@ the compact UTF-8 JSON:
   "agentEndpoint": "http://10.13.1.1:8888",
   "credential": "wga_…",
   "interfaceName": "wg0",
+  "rollbackTimeoutSeconds": 90,
   "config": "<rendered key-less config>"
 }
 ```
@@ -193,6 +194,11 @@ the compact UTF-8 JSON:
   (which delivers the current release and reconciles).
 - `interfaceName` matches `^[A-Za-z0-9_][A-Za-z0-9_.=+-]{0,14}$` (no leading `-`, so it can't be read as an
   option by `wg`/`wg-quick`/`systemctl`).
+- `rollbackTimeoutSeconds` is the site's rollback timeout, set per site on the master (integer, 15–3600, default
+  90): how long the agent waits to re-establish the stream after an apply before restoring the previous config.
+  The agent writes it to `agent.json`, replacing any previous value. The bundle is the only way it reaches the
+  agent, so a change on the master takes effect on the next enroll or credential rotation. Agents treat a missing
+  field (older master) as 90.
 
 Fixtures: `bootstrap-bundle.json` (decoded) and `bootstrap-bundle.txt` (encoded, one line + `\n`).
 

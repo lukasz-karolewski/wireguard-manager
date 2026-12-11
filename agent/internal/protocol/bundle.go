@@ -19,7 +19,10 @@ type Bundle struct {
 	AgentEndpoint string `json:"agentEndpoint"`
 	Credential    string `json:"credential"`
 	InterfaceName string `json:"interfaceName"`
-	Config        string `json:"config"`
+	// RollbackTimeoutSeconds is the master's per-site rollback timeout; 0
+	// (absent, e.g. an older master) means config.DefaultRollbackTimeoutSeconds.
+	RollbackTimeoutSeconds int    `json:"rollbackTimeoutSeconds,omitempty"`
+	Config                 string `json:"config"`
 }
 
 // DecodeBundle decodes and validates a base64 bootstrap bundle. Surrounding
@@ -36,11 +39,17 @@ func DecodeBundle(encoded string) (Bundle, error) {
 	if b.Version != BundleVersion {
 		return b, fmt.Errorf("unsupported bundle version %d (want %d)", b.Version, BundleVersion)
 	}
+	if b.RollbackTimeoutSeconds < 0 {
+		return b, fmt.Errorf("invalid bundle: rollbackTimeoutSeconds must not be negative, got %d", b.RollbackTimeoutSeconds)
+	}
+	if b.RollbackTimeoutSeconds == 0 {
+		b.RollbackTimeoutSeconds = config.DefaultRollbackTimeoutSeconds
+	}
 	cfg := config.Config{
 		AgentEndpoint:          b.AgentEndpoint,
 		Credential:             b.Credential,
 		InterfaceName:          b.InterfaceName,
-		RollbackTimeoutSeconds: config.DefaultRollbackTimeoutSeconds,
+		RollbackTimeoutSeconds: b.RollbackTimeoutSeconds,
 	}
 	if err := cfg.Validate(); err != nil {
 		return b, fmt.Errorf("invalid bundle: %w", err)

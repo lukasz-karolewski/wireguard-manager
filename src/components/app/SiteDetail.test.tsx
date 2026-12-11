@@ -5,11 +5,20 @@ import type { RouterOutputs } from "~/trpc/shared";
 import { SiteDetail } from "./SiteDetail";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/sites/1", useRouter: () => ({ refresh: vi.fn() }) }));
+const getStatusQuery = vi.hoisted(() =>
+  vi.fn((_input: unknown, options: { initialData: unknown; refetchInterval?: number }) => ({
+    data: options.initialData,
+  })),
+);
 vi.mock("~/trpc/react", () => {
   const useMutation = () => ({ isPending: false, mutate: vi.fn() });
   return {
     api: {
-      agent: { revoke: { useMutation } },
+      agent: {
+        getStatus: { useQuery: getStatusQuery },
+        revoke: { useMutation },
+        setRollbackTimeout: { useMutation },
+      },
       site: { deploy: { useMutation }, setAsDefault: { useMutation } },
     },
   };
@@ -39,6 +48,7 @@ const status: RouterOutputs["agent"]["getStatus"] = {
     },
   ],
   revokedAt: null,
+  rollbackTimeoutSeconds: 90,
   version: "0.1.0",
 };
 
@@ -87,5 +97,19 @@ describe("SiteDetail", () => {
     expect(screen.getByText("Online")).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "Laptop" })).toBeInTheDocument();
     expect(screen.getByText("#41")).toBeInTheDocument();
+  });
+
+  test("keeps polling the agent's status so it shows online promptly", () => {
+    getStatusQuery.mockImplementationOnce(() => ({ data: { ...status!, online: false } }));
+
+    renderDetail();
+
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+    expect(getStatusQuery).toHaveBeenCalledWith(
+      { siteId: 1 },
+      expect.objectContaining({ initialData: status, refetchInterval: expect.any(Number) }),
+    );
+    const { refetchInterval } = getStatusQuery.mock.calls.at(-1)![1] as { refetchInterval: number };
+    expect(refetchInterval).toBeLessThanOrEqual(10_000);
   });
 });

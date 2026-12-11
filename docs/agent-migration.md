@@ -94,8 +94,10 @@ specific version, set `WG_AGENT_VERSION=agent-v1.2.3` (pass it through `sudo`, e
 
 ## Recovery
 
-- **Automatic rollback.** After applying a release, the agent must reconnect to wireguard-manager within ~90s;
-  otherwise it restores the previous config and reports the release as rolled back.
+- **Automatic rollback.** After applying a release, the agent must reconnect to wireguard-manager within its
+  rollback timeout (90s unless changed on the site's agent status card); otherwise it restores the previous config
+  and reports the release as rolled back. A changed timeout reaches the agent with its next enroll or credential
+  rotation.
 - **Manual rollback.** The previous config is kept next to the live one. With console access:
 
   ```sh

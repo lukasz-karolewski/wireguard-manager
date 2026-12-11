@@ -73,12 +73,21 @@ export type StatusRequest = z.infer<typeof statusRequestSchema>;
 export const errorResponseSchema = z.object({ error: z.string() });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 
+/** Bounds of an agent's rollback timeout (seconds to re-establish the stream after an apply before rolling back). */
+export const ROLLBACK_TIMEOUT_SECONDS = { default: 90, max: 3600, min: 15 } as const;
+export const rollbackTimeoutSecondsSchema = z
+  .number()
+  .int()
+  .min(ROLLBACK_TIMEOUT_SECONDS.min)
+  .max(ROLLBACK_TIMEOUT_SECONDS.max);
+
 /** Decoded payload of the `wg-agent enroll <bundle>` argument. */
 export const bootstrapBundleSchema = z.object({
   agentEndpoint: z.url({ protocol: /^https?$/ }),
   config: keylessConfigSchema,
   credential: z.string().regex(/^wga_[A-Za-z0-9_-]{43}$/),
   interfaceName: interfaceNameSchema,
+  rollbackTimeoutSeconds: rollbackTimeoutSecondsSchema,
   version: z.literal(1),
 });
 export type BootstrapBundle = z.infer<typeof bootstrapBundleSchema>;
