@@ -20,35 +20,35 @@ import { Textarea } from "../ui/textarea";
 type FormValues = RouterInputs["site"]["create"];
 
 interface Props {
+  /** The site has an enrolled agent, which owns its key: re-keying goes through enrollment, not this form. */
+  keyManagedByAgent?: boolean;
   site?: RouterInputs["site"]["update"];
 }
 
 export function mapSiteForEdit(site: Site): RouterInputs["site"]["update"] {
   return {
-    config_path: site.configPath,
     dns: site.DNS ?? undefined,
     dns_pihole: site.piholeDNS ?? undefined,
     endpointAddress: site.endpointAddress,
-    hostname: site.hostname ?? undefined,
     id: site.id,
+    interface_name: site.interfaceName,
     listenPort: site.listenPort,
     localAddresses: site.localAddresses,
     name: site.name,
     postDown: site.postDown ?? undefined,
     postUp: site.postUp ?? undefined,
-    private_key: site.privateKey ?? undefined,
-    public_key: site.publicKey,
+    public_key: site.publicKey ?? undefined,
   };
 }
 
-export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
+export const AddEditSiteModal = NiceModal.create<Props>(({ keyManagedByAgent = false, site }) => {
   const modal = useModal();
   const isAdd = !site;
   const router = useRouter();
 
   const { handleSubmit, register } = useForm<FormValues>({
     defaultValues: isAdd
-      ? { config_path: "/etc/wireguard/wg0.conf", listenPort: 51_820 }
+      ? { interface_name: "wg0", listenPort: 51_820 }
       : {
           ...site,
         },
@@ -107,15 +107,11 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
                 {...register("id", { max: 255, min: 1, required: true, valueAsNumber: true })}
               />
             </FormField>
-            <FormField label="Config path">
-              <Input className="font-mono" {...register("config_path", { required: false })} />
-            </FormField>
-
             <FormField
-              help="SSH hostname for writing the config remotely. Leave empty to use the local file system."
-              label="Hostname (SSH)"
+              help="WireGuard interface on the site, e.g. wg0 (/etc/wireguard/wg0.conf)"
+              label="Interface name"
             >
-              <Input placeholder="e.g. server.example.com" {...register("hostname", { required: false })} />
+              <Input className="font-mono" {...register("interface_name", { required: false })} />
             </FormField>
 
             <label className="flex items-start gap-3">
@@ -142,12 +138,19 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
               />
             </FormField>
 
-            <FormField help="Leave empty to generate a key." label="Private key">
-              <Input className="font-mono" {...register("private_key", { required: false })} />
-            </FormField>
-
-            <FormField help="Leave empty to generate a key." label="Public key">
-              <Input className="font-mono" {...register("public_key", { required: false })} />
+            <FormField
+              help={
+                keyManagedByAgent
+                  ? "Set by the site's agent. To re-key, enroll the agent again with its new key."
+                  : "Usually left empty: the site keeps its own private key and enrolling its agent sets this."
+              }
+              label="Public key"
+            >
+              <Input
+                className="font-mono"
+                disabled={keyManagedByAgent}
+                {...register("public_key", { required: false })}
+              />
             </FormField>
 
             <FormField help="Each line runs as a separate PostUp command." label="PostUp script">

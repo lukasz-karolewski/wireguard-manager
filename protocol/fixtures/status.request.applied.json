@@ -1,0 +1,24 @@
+{
+  "agentVersion": "0.1.0",
+  "appliedHash": "e7add7aae1d868c2d641c02f3d18ad46ffb9851a783ca3a549669c931caaf028",
+  "appliedReleaseId": 42,
+  "applyResult": "applied",
+  "attemptedReleaseId": 42,
+  "drift": false,
+  "peers": [
+    {
+      "endpoint": "203.0.113.7:51820",
+      "latestHandshake": 1797016000,
+      "publicKey": "Y2FiaW5QdWJsaWNLZXlBQUFBQUFBQUFBQUFBQUFBQUE=",
+      "rxBytes": 1048576,
+      "txBytes": 524288
+    },
+    {
+      "endpoint": null,
+      "latestHandshake": 0,
+      "publicKey": "bGFwdG9wUHVibGljS2V5QUFBQUFBQUFBQUFBQUFBQUE=",
+      "rxBytes": 0,
+      "txBytes": 0
+    }
+  ]
+}

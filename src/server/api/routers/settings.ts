@@ -3,7 +3,19 @@ import { z } from "zod";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 
-const SettingsValues = z.enum(["wg_network"]);
+const SettingsValues = z.enum(["agent_endpoint", "wg_network"]);
+
+/**
+ * Base URL agents use to reach the master through the WireGuard tunnel, e.g. `http://172.16.1.1:8888`.
+ * Origin only (no path or credentials); stored without a trailing slash.
+ */
+const agentEndpointSchema = z
+  .url({ protocol: /^https?$/ })
+  .refine((value) => {
+    const url = new URL(value);
+    return url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password;
+  }, "Must be a base URL like http://<hub-tunnel-ip>:8888")
+  .transform((value) => new URL(value).origin);
 const ipWithCidrSchema = z.string().refine(
   (value) => {
     const [ip, cidr] = value.split("/");
@@ -32,6 +44,16 @@ export const settingsRouter = createTRPCRouter({
 
     return settingsObject;
   }),
+
+  set_agent_endpoint: protectedProcedure
+    .input(z.object({ value: agentEndpointSchema }))
+    .mutation(async ({ ctx, input }) => {
+      return ctx.db.settings.upsert({
+        create: { name: SettingsValues.enum.agent_endpoint, value: input.value },
+        update: { value: input.value },
+        where: { name: SettingsValues.enum.agent_endpoint },
+      });
+    }),
 
   set_wg_network: protectedProcedure
     .input(

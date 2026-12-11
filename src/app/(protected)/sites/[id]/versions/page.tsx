@@ -11,7 +11,7 @@ interface SiteDetailPageProps {
   params: Promise<{ id: string }>;
 }
 
-const SiteConfigVersionsPage: FC<SiteDetailPageProps> = async ({ params }) => {
+const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
   const { id } = await params;
   const data = await api.site.getVersions.query({
     id: Number(id),
@@ -22,20 +22,20 @@ const SiteConfigVersionsPage: FC<SiteDetailPageProps> = async ({ params }) => {
   return (
     <>
       <PageHeader
-        description={`${versions.length} saved ${plural(versions.length, "version")}, newest first`}
+        description={`${versions.length} ${plural(versions.length, "release")}, newest first`}
         parent={["Sites", data.site.name]}
         parentHref={`/sites/${data.site.id}`}
-        title="Versions"
+        title="Release history"
       />
       {versions.length === 0 && (
-        <EmptyState description="A version is saved each time this site's config is written." title="No versions yet" />
+        <EmptyState description="A release is created each time this site is deployed." title="No releases yet" />
       )}
 
       {first && (
         <div className="flex flex-col gap-6">
-          {/* Diffs between consecutive versions with list ordered newest -> oldest */}
+          {/* Diffs between consecutive releases, newest -> oldest */}
           {versions.slice(0, -1).map((curr, idx) => {
-            const prev = versions[idx + 1]; // the next element is the previous (older) version chronologically
+            const prev = versions[idx + 1]; // the next element is the previous (older) release
             return (
               <ConfigDiff
                 key={`${curr.hash}-${prev.hash}`}
@@ -53,7 +53,7 @@ const SiteConfigVersionsPage: FC<SiteDetailPageProps> = async ({ params }) => {
               <span>
                 {new Date(first.createdAt).toLocaleString()} by {first.createdBy.name}
               </span>
-              <Badge className="bg-surface-1">First version</Badge>
+              <Badge className="bg-surface-1">First release</Badge>
             </div>
             <pre className="whitespace-pre-wrap px-3 py-2 font-mono text-caption leading-5 text-ink">{first.data}</pre>
           </div>
@@ -63,4 +63,4 @@ const SiteConfigVersionsPage: FC<SiteDetailPageProps> = async ({ params }) => {
   );
 };
 
-export default SiteConfigVersionsPage;
+export default SiteReleaseHistoryPage;

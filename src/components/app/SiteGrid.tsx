@@ -10,12 +10,7 @@ import { AddSiteButton } from "./AddSiteButton";
 import { SiteItem } from "./SiteItem";
 
 interface SiteGridProps {
-  sites: (RouterOutputs["site"]["getAll"][number] & {
-    needsUpdate?: boolean;
-    remoteConfigCheckedAt?: Date | null;
-    remoteConfigHash?: null | string;
-    remoteRefreshError?: string;
-  })[];
+  sites: RouterOutputs["site"]["getAll"];
   isLoading?: boolean;
 }
 

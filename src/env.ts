@@ -23,6 +23,7 @@ export const env = createEnv({
    */
 
   runtimeEnv: {
+    AGENT_SOURCE_IP_CHECK: process.env.AGENT_SOURCE_IP_CHECK,
     AUTH_SECRET: process.env.AUTH_SECRET,
 
     AUTH_URL: process.env.AUTH_URL,
@@ -38,6 +39,10 @@ export const env = createEnv({
    * isn't built with invalid env vars.
    */
   server: {
+    // Require agent API requests to come from the site's tunnel address (docs/agent-protocol.md#authentication).
+    // Off by default: the address is read from x-forwarded-for, which a client can set itself unless a trusted
+    // proxy in front of the app appends the real peer. Turn on only behind such a proxy.
+    AGENT_SOURCE_IP_CHECK: z.enum(["on", "off"]).default("off"),
     AUTH_SECRET: process.env.NODE_ENV === "production" ? z.string() : z.string().optional(),
 
     AUTH_URL: z.preprocess(

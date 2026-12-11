@@ -10,39 +10,51 @@ import { api } from "~/trpc/react";
 import type { RouterOutputs } from "~/trpc/shared";
 import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
-import { InfoCard } from "../ui/info-card";
 import PageHeader from "../ui/page-header";
 import { AddEditSiteModal, mapSiteForEdit } from "./AddEditSiteModal";
+import { AgentEnrollmentControls } from "./AgentEnrollmentControls";
+import { AgentPeerTable } from "./AgentPeerTable";
+import { AgentStatusCard } from "./AgentStatusCard";
 import { ConfigDiff } from "./ConfigDiff";
+import { ReleaseList } from "./ReleaseList";
 
 interface SiteDetailProps {
+  agentEndpointSet: boolean;
+  agentStatus: RouterOutputs["agent"]["getStatus"];
   data: RouterOutputs["site"]["get"];
+  enrollment: RouterOutputs["agent"]["getEnrollment"];
+  releases: RouterOutputs["agent"]["getReleases"];
 }
 
-export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
-  const router = useRouter();
-  const { data: writeCheck } = api.site.needsWrite.useQuery({ id: data.site.id });
+/** How often the agent's status is re-read, so it shows online/offline promptly. */
+const AGENT_STATUS_POLL_MS = 5000;
 
+export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus, data, enrollment, releases }) => {
+  const router = useRouter();
+  const { data: liveAgentStatus } = api.agent.getStatus.useQuery(
+    { siteId: data.site.id },
+    { initialData: agentStatus, refetchInterval: AGENT_STATUS_POLL_MS },
+  );
+  const { mutate: setRollbackTimeout } = api.agent.setRollbackTimeout.useMutation({
+    onError: (err) => {
+      toast.error(err.message);
+    },
+    onSuccess: () => {
+      toast.success("Rollback timeout saved. Rotate the credential or re-enroll to deliver it to the agent.");
+      router.refresh();
+    },
+  });
   const refresh = () => {
     router.refresh();
   };
 
-  const { isPending: isPosting, mutate: writeConfig } = api.site.writeSiteConfigToDisk.useMutation({
+  const { isPending: isDeploying, mutate: deploy } = api.site.deploy.useMutation({
     onError: (err) => {
       toast.error(err.message);
     },
-    onSuccess: (ret) => {
-      switch (ret) {
-        case "no_changes": {
-          toast.success("Config is identical, no changes were made");
-          break;
-        }
-        case "written": {
-          toast.success("Config written");
-          router.refresh();
-          break;
-        }
-      }
+    onSuccess: () => {
+      toast.success("Release created");
+      router.refresh();
     },
   });
 
@@ -50,19 +62,6 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
     onSuccess: () => {
       toast.success(`${data.site.name} is now the default site`);
       router.refresh();
-    },
-  });
-
-  const { isPending: isTesting, mutate: testSshConnection } = api.site.testSshConnection.useMutation({
-    onError: (error) => {
-      toast.error(error.message);
-    },
-    onSuccess: (result) => {
-      if (result.success) {
-        toast.success(result.message);
-      } else {
-        toast.error(result.message);
-      }
     },
   });
 
@@ -74,7 +73,7 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
             <span className="font-mono text-label">{data.site.endpointAddress}</span>
             {data.site.isDefault && <Badge variant="accent">Default</Badge>}
             {data.site.configChanged ? (
-              <Badge variant="warning">Pending changes</Badge>
+              <Badge variant="warning">Needs redeploy</Badge>
             ) : (
               <Badge variant="success">Up to date</Badge>
             )}
@@ -84,17 +83,6 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
         parentHref="/sites"
         title={data.site.name}
       >
-        {data.site.hostname && (
-          <Button
-            disabled={isTesting}
-            onClick={() => {
-              testSshConnection({ id: data.site.id });
-            }}
-            variant="ghost"
-          >
-            {isTesting ? "Testing…" : "Test SSH"}
-          </Button>
-        )}
         <Button
           onClick={() => {
             void navigator.clipboard.writeText(data.config);
@@ -106,7 +94,10 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
         </Button>
         <Button
           onClick={async () => {
-            await NiceModal.show(AddEditSiteModal, { site: mapSiteForEdit(data.site) });
+            await NiceModal.show(AddEditSiteModal, {
+              keyManagedByAgent: Boolean(enrollment),
+              site: mapSiteForEdit(data.site),
+            });
             refresh();
           }}
           variant="ghost"
@@ -114,7 +105,7 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
           Edit
         </Button>
         <NextLink className={buttonVariants({ variant: "ghost" })} href={`/sites/${data.site.id}/versions`}>
-          Versions
+          Release history
         </NextLink>
         {!data.site.isDefault && (
           <Button
@@ -127,26 +118,37 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
           </Button>
         )}
         <Button
-          disabled={isPosting || !data.site.configChanged}
+          disabled={isDeploying || !data.site.configChanged}
           onClick={() => {
-            writeConfig({ id: data.site.id });
+            deploy({ id: data.site.id });
           }}
           variant="default"
         >
-          Write config
+          Deploy
         </Button>
       </PageHeader>
-      <div className="flex flex-col gap-4">
-        {!!writeCheck?.errorMessage && (
-          <InfoCard items={[{ label: "Remote read failed", value: writeCheck.errorMessage }]} tone="danger" />
-        )}
-        <ConfigDiff
-          leftLabel="Current"
-          newValue={writeCheck?.config ?? data.config}
-          oldValue={writeCheck?.currentConfig ?? ""}
-          rightLabel="Generated"
+      <div className="mb-4">
+        <AgentEnrollmentControls
+          agentEndpointSet={agentEndpointSet}
+          enrollment={enrollment}
+          siteId={data.site.id}
+          siteName={data.site.name}
         />
       </div>
+      <div className="mb-8 flex flex-col gap-4">
+        <AgentStatusCard
+          onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
+            setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
+          }}
+          status={liveAgentStatus}
+        />
+        {liveAgentStatus ? <AgentPeerTable peers={liveAgentStatus.peers} /> : null}
+      </div>
+      <ConfigDiff leftLabel="Deployed" newValue={data.config} oldValue={data.deployedConfig} rightLabel="Generated" />
+      <section className="mt-8">
+        <h2 className="mb-3">Releases</h2>
+        <ReleaseList releases={releases} />
+      </section>
     </>
   );
 };

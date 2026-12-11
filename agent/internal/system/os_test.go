@@ -1,0 +1,104 @@
+package system_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/agent"
+	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/enroll"
+	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/system"
+)
+
+var (
+	_ agent.System  = system.OS{}
+	_ enroll.System = system.OS{}
+)
+
+// fakeBins puts shell-script stand-ins for wg, wg-quick and systemctl first
+// on PATH; each appends its argv to log.
+func fakeBins(t *testing.T) (log string) {
+	dir := t.TempDir()
+	log = filepath.Join(dir, "calls.log")
+	scripts := map[string]string{
+		"wg-quick": `echo "wg-quick $*" >> ` + log + `; printf '[Interface]\nListenPort = 51820\n'`,
+		"wg": `echo "wg $*" >> ` + log + `
+case "$1" in
+  syncconf) cat "$3" >> ` + log + ` ;;
+  show) printf 'priv\tpub\t51820\toff\n' ;;
+esac`,
+		"systemctl": `echo "systemctl $*" >> ` + log + `
+[ "$1" = restart ] || exit 0
+echo "Job for wg-quick@wg0.service failed." >&2; exit 1`,
+	}
+	for name, body := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func TestSyncConfFeedsStrippedConfigToWgSyncconf(t *testing.T) {
+	log := fakeBins(t)
+	if err := (system.OS{}).SyncConf(context.Background(), "wg0"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(log)
+	lines := strings.Split(string(got), "\n")
+	if lines[0] != "wg-quick strip wg0" || !strings.HasPrefix(lines[1], "wg syncconf wg0 ") ||
+		lines[2] != "[Interface]" || lines[3] != "ListenPort = 51820" {
+		t.Fatalf("unexpected calls:\n%s", got)
+	}
+}
+
+func TestRestartInterfaceReportsStderr(t *testing.T) {
+	log := fakeBins(t)
+	err := (system.OS{}).RestartInterface(context.Background(), "wg0")
+	if err == nil || !strings.Contains(err.Error(), "Job for wg-quick@wg0.service failed.") {
+		t.Fatalf("err = %v", err)
+	}
+	got, _ := os.ReadFile(log)
+	if strings.TrimSpace(string(got)) != "systemctl restart wg-quick@wg0" {
+		t.Fatalf("calls = %s", got)
+	}
+}
+
+func TestPeerDumpAndFiles(t *testing.T) {
+	fakeBins(t)
+	out, err := (system.OS{}).PeerDump(context.Background(), "wg0")
+	if err != nil || out != "priv\tpub\t51820\toff\n" {
+		t.Fatalf("dump = %q, err = %v", out, err)
+	}
+	p := filepath.Join(t.TempDir(), "wg0.conf")
+	if err := (system.OS{}).WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := (system.OS{}).ReadFile(p)
+	st, _ := os.Stat(p)
+	if err != nil || string(b) != "x" || st.Mode().Perm() != 0o600 {
+		t.Fatalf("read back %q, perm %v, err %v", b, st.Mode().Perm(), err)
+	}
+}
+
+func TestEnableAndRestartEnablesThenRestarts(t *testing.T) {
+	log := fakeBins(t)
+	err := (system.OS{}).EnableAndRestart(context.Background(), "wg-quick@wg0")
+	if err == nil || !strings.Contains(err.Error(), "failed.") {
+		t.Fatalf("err = %v", err)
+	}
+	got, _ := os.ReadFile(log)
+	if string(got) != "systemctl enable wg-quick@wg0\nsystemctl restart wg-quick@wg0\n" {
+		t.Fatalf("calls = %q", got)
+	}
+	d := filepath.Join(t.TempDir(), "a", "b")
+	if err := (system.OS{}).MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(d); err != nil || st.Mode().Perm() != 0o700 {
+		t.Fatalf("stat %v, %v", st, err)
+	}
+}

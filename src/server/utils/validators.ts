@@ -7,20 +7,10 @@ export const wgKeySchema = z
   .regex(/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw480]=$/, "Must be a valid WireGuard key (base64, 44 characters)");
 
 /**
- * An ssh destination: `[user@]host`. Host may be a DNS name, ssh config alias, IPv4 or IPv6 address.
- * Must not start with "-" so it can never be parsed as an ssh/scp option.
+ * A Linux network interface name (max 15 chars). The agent uses it for `/etc/wireguard/<name>.conf`
+ * and `wg-quick@<name>`, so it must not start with "-" or contain path separators.
  */
-export const sshHostnameSchema = z
+export const interfaceNameSchema = z
   .string()
   .trim()
-  .max(253)
-  .regex(
-    /^(?:[A-Za-z0-9_][A-Za-z0-9._-]*@)?[A-Za-z0-9_:][A-Za-z0-9._:-]*$/,
-    "Must be an ssh destination like host or user@host",
-  );
-
-/** An absolute path to a WireGuard config file, restricted to plain path characters. */
-export const configPathSchema = z
-  .string()
-  .trim()
-  .regex(/^\/[A-Za-z0-9._/-]+$/, "Must be an absolute path (letters, digits, '.', '_', '-', '/')");
+  .regex(/^[A-Za-z0-9_][A-Za-z0-9_.=+-]{0,14}$/, "Must be an interface name like wg0 (max 15 characters)");

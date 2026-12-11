@@ -1,12 +1,7 @@
 # ---- Base Node ----
 FROM node:24-slim AS base
 
-RUN apt-get update -y && apt-get install -y openssl wireguard-tools openssh-client
-
-# Create .ssh directory with proper permissions
-RUN mkdir -p /home/node/.ssh && \
-    chown -R node:node /home/node/.ssh && \
-    chmod 700 /home/node/.ssh
+RUN apt-get update -y && apt-get install -y openssl wireguard-tools
 
 WORKDIR /app
 
@@ -64,5 +59,6 @@ COPY --from=migrate-deps --chown=node:node /migrate/node_modules ./migrate/node_
 
 ENV PATH=/app/migrate/node_modules/.bin:$PATH
 
-# Run migrations with: prisma migrate deploy --config prisma.docker.config.mjs
+# Run migrations (and the follow-up data cleanup) with:
+#   prisma migrate deploy --config prisma.docker.config.mjs && node prisma/cleanup-legacy-releases.mjs
 CMD ["node", "server.js"]

@@ -1,0 +1,7 @@
+: connected
+
+event: release
+data: {"releaseId":42,"hash":"e7add7aae1d868c2d641c02f3d18ad46ffb9851a783ca3a549669c931caaf028"}
+
+: heartbeat
+

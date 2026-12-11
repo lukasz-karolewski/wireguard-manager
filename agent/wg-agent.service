@@ -1,0 +1,17 @@
+[Unit]
+Description=WireGuard Manager site agent
+Documentation=https://github.com/lukasz-karolewski/wireguard-manager
+Wants=network-online.target
+After=network-online.target
+# Installed before enrollment; `wg-agent enroll` writes this and starts the unit.
+ConditionPathExists=/etc/wg-agent/agent.json
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/wg-agent run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

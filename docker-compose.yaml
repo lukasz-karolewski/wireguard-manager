@@ -4,7 +4,9 @@ services:
   wireguard-migrations:
     image: lkarolewski/wg-manager:${WG_MANAGER_TAG:-latest}
     restart: "no"
-    command: ["prisma", "migrate", "deploy", "--config", "prisma.docker.config.mjs"]
+    # Migrations, then the data cleanup that strips private keys from pre-agent releases (idempotent).
+    command:
+      ["sh", "-c", "prisma migrate deploy --config prisma.docker.config.mjs && node prisma/cleanup-legacy-releases.mjs"]
     volumes:
       - ./db:/app/db
     environment:
@@ -17,9 +19,7 @@ services:
       wireguard-migrations:
         condition: service_completed_successfully
     volumes:
-      - /etc/wireguard:/etc/wireguard
       - ./db:/app/db
-      - ~/.ssh:/home/node/.ssh:ro
     ports:
       - "8888:3000"
     environment:
@@ -28,3 +28,5 @@ services:
       - AUTH_URL=${AUTH_URL} # update to external url, for example http://localhost:3000
       - GOOGLE_ID=${GOOGLE_ID}
       - GOOGLE_SECRET=${GOOGLE_SECRET}
+      # on only behind a trusted proxy that appends x-forwarded-for; otherwise clients can spoof it (docs/agent-protocol.md)
+      - AGENT_SOURCE_IP_CHECK=${AGENT_SOURCE_IP_CHECK:-off}
