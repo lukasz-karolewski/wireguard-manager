@@ -3,6 +3,7 @@ import path from "node:path";
 import { TRPCError } from "@trpc/server";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { hashCredential } from "~/server/agent/credential";
+import { type AgentStreamEvent, subscribeToSite } from "~/server/agent/events";
 import { decodeBootstrapBundle } from "~/server/agent/protocol";
 import type { TrpcContext } from "~/server/api/trpc";
 import { ActionType } from "~/server/utils/types";
@@ -446,5 +447,59 @@ describe("getReleases", () => {
     expect(db.release.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ orderBy: { createdAt: "desc" }, take: 20, where: { SiteId: 1 } }),
     );
+  });
+});
+
+/** Collects the stream events addressed to a site while `action` runs. */
+async function streamEventsDuring(siteId: number, action: () => Promise<unknown>) {
+  const events: AgentStreamEvent[] = [];
+  const unsubscribe = subscribeToSite(siteId, (event) => events.push(event));
+  try {
+    await action().catch(() => {});
+  } finally {
+    unsubscribe();
+  }
+  return events;
+}
+
+describe("closing a site's open agent streams", () => {
+  test("revoke closes the site's streams so the revoked credential keeps no live connection", async () => {
+    const db = createDb({ agent: { connected: true, revokedAt: null, siteId: 1 } });
+
+    const events = await streamEventsDuring(1, () => createCaller(db).revoke({ siteId: 1 }));
+
+    expect(events).toEqual([{ type: "close" }]);
+  });
+
+  test("rotateCredential closes the site's streams so the old credential keeps no live connection", async () => {
+    const db = createDb({ agent: { credentialHash: "old", revokedAt: null, siteId: 1 } });
+
+    const events = await streamEventsDuring(1, () => createCaller(db).rotateCredential({ siteId: 1 }));
+
+    expect(events).toEqual([{ type: "close" }]);
+  });
+
+  test("re-enrolling closes the site's streams opened with the previous credential", async () => {
+    const db = createDb({ agent: { credentialHash: "old", revokedAt: null, siteId: 1 } });
+
+    const events = await streamEventsDuring(1, () => createCaller(db).enroll({ publicKey: HUB_KEY, siteId: 1 }));
+
+    expect(events).toEqual([{ type: "close" }]);
+  });
+
+  test("leaves other sites' streams open", async () => {
+    const db = createDb({ agent: { connected: true, revokedAt: null, siteId: 1 } });
+
+    const events = await streamEventsDuring(2, () => createCaller(db).revoke({ siteId: 1 }));
+
+    expect(events).toEqual([]);
+  });
+
+  test("closes nothing when the mutation fails", async () => {
+    const db = createDb({ agent: null });
+
+    const events = await streamEventsDuring(1, () => createCaller(db).revoke({ siteId: 1 }));
+
+    expect(events).toEqual([]);
   });
 });

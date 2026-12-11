@@ -8,10 +8,14 @@ import (
 	"testing"
 
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/agent"
+	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/enroll"
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/system"
 )
 
-var _ agent.System = system.OS{}
+var (
+	_ agent.System  = system.OS{}
+	_ enroll.System = system.OS{}
+)
 
 // fakeBins puts shell-script stand-ins for wg, wg-quick and systemctl first
 // on PATH; each appends its argv to log.
@@ -25,7 +29,9 @@ case "$1" in
   syncconf) cat "$3" >> ` + log + ` ;;
   show) printf 'priv\tpub\t51820\toff\n' ;;
 esac`,
-		"systemctl": `echo "systemctl $*" >> ` + log + `; echo "Job for wg-quick@wg0.service failed." >&2; exit 1`,
+		"systemctl": `echo "systemctl $*" >> ` + log + `
+[ "$1" = restart ] || exit 0
+echo "Job for wg-quick@wg0.service failed." >&2; exit 1`,
 	}
 	for name, body := range scripts {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
@@ -75,5 +81,24 @@ func TestPeerDumpAndFiles(t *testing.T) {
 	st, _ := os.Stat(p)
 	if err != nil || string(b) != "x" || st.Mode().Perm() != 0o600 {
 		t.Fatalf("read back %q, perm %v, err %v", b, st.Mode().Perm(), err)
+	}
+}
+
+func TestEnableAndRestartEnablesThenRestarts(t *testing.T) {
+	log := fakeBins(t)
+	err := (system.OS{}).EnableAndRestart(context.Background(), "wg-quick@wg0")
+	if err == nil || !strings.Contains(err.Error(), "failed.") {
+		t.Fatalf("err = %v", err)
+	}
+	got, _ := os.ReadFile(log)
+	if string(got) != "systemctl enable wg-quick@wg0\nsystemctl restart wg-quick@wg0\n" {
+		t.Fatalf("calls = %q", got)
+	}
+	d := filepath.Join(t.TempDir(), "a", "b")
+	if err := (system.OS{}).MkdirAll(d, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(d); err != nil || st.Mode().Perm() != 0o700 {
+		t.Fatalf("stat %v, %v", st, err)
 	}
 }

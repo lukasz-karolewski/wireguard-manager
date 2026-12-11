@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { Settings } from "~/generated/prisma/client";
 import { generateCredential, hashCredential } from "~/server/agent/credential";
+import { closeSiteStreams } from "~/server/agent/events";
 import { encodeBootstrapBundle, peerStatusSchema } from "~/server/agent/protocol";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { generateWgServerConfig } from "~/server/utils/common";
@@ -60,6 +61,8 @@ export const agentRouter = createTRPCRouter({
         });
         return updated;
       });
+      // A re-enroll replaces the credential: drop any stream still authenticated with the old one.
+      closeSiteStreams(site.id);
 
       const config = generateWgServerConfig(settings.all, updatedSite, otherSites, site.clients);
 
@@ -164,7 +167,7 @@ export const agentRouter = createTRPCRouter({
   revoke: protectedProcedure.input(siteInput).mutation(async ({ ctx, input }) => {
     await getEnrolledAgent(ctx, input.siteId);
 
-    return ctx.db.$transaction(async (tx) => {
+    const result = await ctx.db.$transaction(async (tx) => {
       await tx.agent.update({ data: { connected: false, revokedAt: new Date() }, where: { siteId: input.siteId } });
       await tx.auditLog.create({
         data: {
@@ -177,6 +180,9 @@ export const agentRouter = createTRPCRouter({
       });
       return { revoked: true };
     });
+    // The revoked credential must not keep a live stream open.
+    closeSiteStreams(input.siteId);
+    return result;
   }),
 
   /**
@@ -204,6 +210,8 @@ export const agentRouter = createTRPCRouter({
         },
       });
     });
+    // The old credential must not keep a live stream open.
+    closeSiteStreams(site.id);
 
     const config = generateWgServerConfig(settings.all, site, otherSites, site.clients);
     return { command: enrollCommand(settings.agentEndpoint, credential, config, site.interfaceName) };

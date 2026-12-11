@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { type AgentStreamEvent, subscribeToSite } from "~/server/agent/events";
 import type { TrpcContext } from "~/server/api/trpc";
 
 import { compute_hash } from "~/server/utils/common";
@@ -272,6 +273,34 @@ describe("siteRouter", () => {
           createdById: "user-1",
         }),
       });
+    });
+
+    test("pushes the new release to the site's open agent streams, and not to other sites'", async () => {
+      const { caller } = setup();
+      const site1: AgentStreamEvent[] = [];
+      const site2: AgentStreamEvent[] = [];
+      const unsubscribe = [
+        subscribeToSite(1, (event) => site1.push(event)),
+        subscribeToSite(2, (event) => site2.push(event)),
+      ];
+
+      await caller.deploy({ id: 1 });
+      for (const off of unsubscribe) off();
+
+      expect(site1).toEqual([{ release: { hash: compute_hash(RENDERED_CONFIG), releaseId: 7 }, type: "release" }]);
+      expect(site2).toEqual([]);
+    });
+
+    test("pushes nothing when the release cannot be created", async () => {
+      const { caller, db } = setup();
+      db.release.create.mockRejectedValueOnce(new Error("db down"));
+      const events: AgentStreamEvent[] = [];
+      const unsubscribe = subscribeToSite(1, (event) => events.push(event));
+
+      await expect(caller.deploy({ id: 1 })).rejects.toThrow("db down");
+      unsubscribe();
+
+      expect(events).toEqual([]);
     });
 
     test("never shells out to reach the site", async () => {

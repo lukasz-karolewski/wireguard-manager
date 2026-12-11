@@ -14,13 +14,24 @@ import (
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/config"
 )
 
-// OS implements agent.System on the host.
+// OS implements agent.System and enroll.System on the host.
 type OS struct{}
 
 func (OS) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
 
 func (OS) WriteFile(path string, data []byte, perm fs.FileMode) error {
 	return config.WriteFileAtomic(path, data, perm)
+}
+
+func (OS) MkdirAll(path string, perm fs.FileMode) error { return os.MkdirAll(path, perm) }
+
+// EnableAndRestart runs `systemctl enable <unit>` then `systemctl restart <unit>`.
+func (OS) EnableAndRestart(ctx context.Context, unit string) error {
+	if _, err := run(ctx, "systemctl", "enable", unit); err != nil {
+		return err
+	}
+	_, err := run(ctx, "systemctl", "restart", unit)
+	return err
 }
 
 // SyncConf runs `wg syncconf <iface> <(wg-quick strip <iface>)`.
