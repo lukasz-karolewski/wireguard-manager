@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
 import type { RouterOutputs } from "~/trpc/shared";
@@ -31,6 +32,7 @@ const data = {
     configChanged: false,
     endpointAddress: "hub.example.com:51820",
     id: 1,
+    interfaceName: "wg0",
     isDefault: true,
     name: "Hub",
     needsDeploy: false,
@@ -71,16 +73,42 @@ const releases: RouterOutputs["agent"]["getReleases"] = [
   },
 ];
 
-function renderDetail(overrides: { configChanged?: boolean; needsDeploy?: boolean } = {}) {
+const INSTALL_COMMAND =
+  "curl -fsSL https://github.com/lukasz-karolewski/wireguard-manager/releases/latest/download/install.sh | sudo bash -s -- --adopt";
+
+type Enrollment = RouterOutputs["agent"]["getEnrollment"];
+const activeEnrollment: Enrollment = { enrolledAt: new Date("2026-12-01T00:00:00Z"), revokedAt: null };
+const notReported: RouterOutputs["agent"]["getStatus"] = {
+  ...status!,
+  lastApply: null,
+  lastSeenAt: null,
+  online: false,
+  peers: [],
+  version: null,
+};
+
+function renderDetail(
+  overrides: { configChanged?: boolean; interfaceName?: string; needsDeploy?: boolean } = {},
+  agent: {
+    agentEndpointSet?: boolean;
+    agentStatus?: RouterOutputs["agent"]["getStatus"];
+    enrollment?: Enrollment;
+  } = {},
+) {
   return render(
     <SiteDetail
-      agentEndpointSet={true}
-      agentStatus={status}
-      data={{ ...data, site: { ...data.site, ...overrides } }}
-      enrollment={null}
+      agentEndpointSet={agent.agentEndpointSet ?? true}
+      agentStatus={agent.agentStatus === undefined ? status : agent.agentStatus}
+      data={{ ...data, site: { ...data.site, ...overrides } } as RouterOutputs["site"]["get"]}
+      enrollment={agent.enrollment === undefined ? activeEnrollment : agent.enrollment}
       releases={releases}
     />,
   );
+}
+
+function setupSteps() {
+  const card = screen.getByRole("region", { name: /set up the agent/i });
+  return within(card).getAllByRole("listitem");
 }
 
 describe("SiteDetail", () => {
@@ -127,5 +155,82 @@ describe("SiteDetail", () => {
     );
     const { refetchInterval } = getStatusQuery.mock.calls.at(-1)![1] as { refetchInterval: number };
     expect(refetchInterval).toBeLessThanOrEqual(10_000);
+  });
+
+  describe("agent setup", () => {
+    test("walks an un-enrolled site through installing, enrolling and running the bundle in one card", () => {
+      renderDetail({}, { agentStatus: null, enrollment: null });
+
+      const steps = setupSteps();
+      expect(steps).toHaveLength(3);
+      expect(within(steps[0]!).getByText(INSTALL_COMMAND)).toBeInTheDocument();
+      expect(within(steps[0]!).getByText(/keeps the site.s existing WireGuard key/)).toBeInTheDocument();
+      expect(within(steps[1]!).getByRole("button", { name: "Enroll agent" })).toBeEnabled();
+      expect(within(steps[2]!).getByText(/sudo wg-agent enroll <bundle>/)).toBeInTheDocument();
+      expect(steps[0]).toHaveAttribute("aria-current", "step");
+
+      expect(screen.queryByText("Not enrolled")).not.toBeInTheDocument();
+      expect(screen.queryByText(/no agent has reported/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Agent status" })).not.toBeInTheDocument();
+    });
+
+    test("copies the install command", async () => {
+      const user = userEvent.setup();
+      renderDetail({}, { agentStatus: null, enrollment: null });
+
+      await user.click(screen.getByRole("button", { name: /copy install command/i }));
+
+      await expect(navigator.clipboard.readText()).resolves.toBe(INSTALL_COMMAND);
+    });
+
+    test("passes the site's interface to the installer when it isn't wg0", () => {
+      renderDetail({ interfaceName: "wg1" }, { agentStatus: null, enrollment: null });
+
+      expect(within(setupSteps()[0]!).getByText(`${INSTALL_COMMAND} --interface wg1`)).toBeInTheDocument();
+    });
+
+    test("blocks enrolling until the Agent endpoint is set", () => {
+      renderDetail({}, { agentEndpointSet: false, agentStatus: null, enrollment: null });
+
+      expect(screen.getByRole("link", { name: /agent endpoint/i })).toHaveAttribute("href", "/global-settings");
+      expect(within(setupSteps()[1]!).getByRole("button", { name: "Enroll agent" })).toBeDisabled();
+    });
+
+    test("treats a revoked agent as not enrolled", () => {
+      renderDetail(
+        {},
+        { agentStatus: { ...status!, online: false }, enrollment: { ...activeEnrollment!, revokedAt: new Date() } },
+      );
+
+      expect(within(setupSteps()[1]!).getByRole("button", { name: "Enroll agent" })).toBeEnabled();
+      expect(screen.queryByText("Revoked")).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Agent status" })).not.toBeInTheDocument();
+    });
+
+    test("waits for an enrolled agent that hasn't reported yet, keeping rotate and revoke reachable", () => {
+      renderDetail({}, { agentStatus: notReported });
+
+      const steps = setupSteps();
+      expect(within(steps[0]!).getByText(/done/i)).toBeInTheDocument();
+      expect(within(steps[1]!).getByText(/done/i)).toBeInTheDocument();
+      expect(steps[2]).toHaveAttribute("aria-current", "step");
+      expect(within(steps[2]!).getByText(/waiting for the agent to connect/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /rotate credential/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Agent status" })).not.toBeInTheDocument();
+    });
+
+    test("shows a reported agent's status with its enrollment actions and no duplicate badges", () => {
+      renderDetail();
+
+      const card = screen.getByRole("region", { name: "Agent status" });
+      expect(within(card).getByText("Online")).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Re-enroll" })).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: /rotate credential/i })).toBeInTheDocument();
+      expect(within(card).getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: /set up the agent/i })).not.toBeInTheDocument();
+      expect(screen.queryByText("Enrolled")).not.toBeInTheDocument();
+      expect(screen.queryByText("Not enrolled")).not.toBeInTheDocument();
+    });
   });
 });

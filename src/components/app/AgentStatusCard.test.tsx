@@ -24,13 +24,6 @@ const reported: AgentStatus = {
 };
 
 describe("AgentStatusCard", () => {
-  test("says no agent has reported when the site has none enrolled", () => {
-    render(<AgentStatusCard status={null} />);
-
-    expect(screen.getByText(/no agent has reported/i)).toBeInTheDocument();
-    expect(screen.queryByText("Online")).not.toBeInTheDocument();
-  });
-
   test("shows an online agent with its version and when it was last seen", () => {
     render(<AgentStatusCard status={reported} />);
 
