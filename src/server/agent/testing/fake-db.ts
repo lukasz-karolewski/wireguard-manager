@@ -40,11 +40,18 @@ export function createFakeDb(world: FakeAgentWorld) {
     return Object.assign(row, defined(data));
   };
 
+  const updateMany = (rows: Row[], where: Row, data: Row) => {
+    const matching = rows.filter((row) => matches(row, where));
+    for (const row of matching) Object.assign(row, defined(data));
+    return { count: matching.length };
+  };
+
   const fakeDb = {
     $transaction: <T>(fn: (tx: unknown) => Promise<T>) => fn(fakeDb),
     agent: {
       findUnique: async ({ where }: { where: Row }) => world.agents.find((agent) => matches(agent, where)) ?? null,
       update: async ({ data, where }: { data: Row; where: Row }) => updateOne(world.agents, where, data),
+      updateMany: async ({ data, where }: { data: Row; where: Row }) => updateMany(world.agents, where, data),
     },
     release: {
       findFirst: async ({ orderBy, where }: { orderBy?: Record<string, "asc" | "desc">; where: Row }) => {
@@ -57,11 +64,7 @@ export function createFakeDb(world: FakeAgentWorld) {
       },
       findMany: async ({ where }: { where: Row }) => world.releases.filter((release) => matches(release, where)),
       update: async ({ data, where }: { data: Row; where: Row }) => updateOne(world.releases, where, data),
-      updateMany: async ({ data, where }: { data: Row; where: Row }) => {
-        const rows = world.releases.filter((release) => matches(release, where));
-        for (const row of rows) Object.assign(row, defined(data));
-        return { count: rows.length };
-      },
+      updateMany: async ({ data, where }: { data: Row; where: Row }) => updateMany(world.releases, where, data),
     },
     settings: {
       findUnique: async ({ where }: { where: Row }) =>
