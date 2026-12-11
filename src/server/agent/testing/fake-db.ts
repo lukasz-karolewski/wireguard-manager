@@ -1,0 +1,51 @@
+/**
+ * In-memory stand-in for the slice of Prisma the agent API uses, so route handlers can be exercised end to end
+ * without a native SQLite build. Rows are plain objects; tests assert on them after calling a handler.
+ */
+type Row = Record<string, unknown>;
+
+export interface FakeAgentWorld {
+  agents: Row[];
+  releases: Row[];
+  settings: { name: string; value: string }[];
+  sites: { id: number; interfaceName: string }[];
+}
+
+const matches = (row: Row, where: Row) =>
+  Object.entries(where).every(([key, condition]) =>
+    condition !== null && typeof condition === "object" && "in" in condition
+      ? (condition.in as unknown[]).includes(row[key])
+      : row[key] === condition,
+  );
+
+const defined = (data: Row) => Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
+
+export function createFakeDb(world: FakeAgentWorld) {
+  const updateOne = (rows: Row[], where: Row, data: Row) => {
+    const row = rows.find((candidate) => matches(candidate, where));
+    if (!row) throw new Error(`fake db: no row matching ${JSON.stringify(where)}`);
+    return Object.assign(row, defined(data));
+  };
+
+  const fakeDb = {
+    $transaction: <T>(fn: (tx: unknown) => Promise<T>) => fn(fakeDb),
+    agent: {
+      findUnique: async ({ where }: { where: Row }) => world.agents.find((agent) => matches(agent, where)) ?? null,
+      update: async ({ data, where }: { data: Row; where: Row }) => updateOne(world.agents, where, data),
+    },
+    release: {
+      findFirst: async ({ where }: { where: Row }) => {
+        const release = world.releases.find((candidate) => matches(candidate, where));
+        if (!release) return null;
+        return { ...release, Site: world.sites.find((site) => site.id === release.SiteId) };
+      },
+      findMany: async ({ where }: { where: Row }) => world.releases.filter((release) => matches(release, where)),
+      update: async ({ data, where }: { data: Row; where: Row }) => updateOne(world.releases, where, data),
+    },
+    settings: {
+      findUnique: async ({ where }: { where: Row }) =>
+        world.settings.find((setting) => matches(setting, where)) ?? null,
+    },
+  };
+  return fakeDb;
+}
