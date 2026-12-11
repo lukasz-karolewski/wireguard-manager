@@ -16,6 +16,7 @@ export const CABIN_RELEASE_ID = 43;
 const agent = (id: number, siteId: number, credential: string) => ({
   appliedHash: null,
   appliedReleaseId: null,
+  connected: false,
   credentialHash: hashCredential(credential),
   driftDetected: false,
   id,

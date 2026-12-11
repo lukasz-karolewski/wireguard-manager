@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 
 import type { Prisma } from "~/generated/prisma/client";
+import { publishRelease } from "~/server/agent/events";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { compute_hash, generateCIDR, generateWgServerConfig } from "~/server/utils/common";
 import { wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
@@ -120,6 +121,9 @@ export const siteRouter = createTRPCRouter({
         data: JSON.stringify({ hash, releaseId: release.id }),
       },
     });
+
+    // The site's agent picks the new desired release up over its open SSE stream.
+    publishRelease(site.id, { hash, releaseId: release.id });
 
     return release;
   }),
