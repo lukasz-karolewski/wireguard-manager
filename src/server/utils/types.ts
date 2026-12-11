@@ -1,6 +1,7 @@
 export enum ActionType {
   CREATE = "create",
   DELETE = "delete",
+  DEPLOY = "deploy",
   UPDATE = "update",
 }
 

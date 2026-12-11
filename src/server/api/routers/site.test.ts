@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { TrpcContext } from "~/server/api/trpc";
 
+import { compute_hash } from "~/server/utils/common";
 import { runCommand, wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
+import { ActionType } from "~/server/utils/types";
 import { siteRouter } from "./site";
 
 vi.mock("server-only", () => ({}));
@@ -11,12 +13,13 @@ vi.mock("~/server/utils/common", async (importActual) => ({
   ...(await importActual<typeof import("~/server/utils/common")>()),
   generateWgServerConfig: vi.fn(() => "[Interface]\nPrivateKey = secret-config-marker\n"),
 }));
-vi.mock("~/server/utils/execShellCommand", async (importActual) => ({
+vi.mock("~/server/utils/execShellCommand", () => ({
   runCommand: vi.fn(),
-  shellQuote: (await importActual<typeof import("~/server/utils/execShellCommand")>()).shellQuote,
   wgGenkey: vi.fn(),
   wgPubkey: vi.fn(),
 }));
+
+const RENDERED_CONFIG = "[Interface]\nPrivateKey = secret-config-marker\n";
 
 // Real-format WireGuard keys (generated with `wg genkey | wg pubkey`)
 const PRIVATE_KEY = "2MFTeIfiwt1UdMfPpkFPZPayaXnJpEG8EZ2M6GKeaGE=";
@@ -43,11 +46,11 @@ describe("siteRouter", () => {
     const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
 
     const result = await createCaller(db).create({
-      config_path: "/path/to/config",
       dns: "8.8.8.8",
       dns_pihole: "192.168.0.2",
       endpointAddress: "172.16.0.1",
       id: 1,
+      interface_name: "wg1",
       listenPort: 51_820,
       localAddresses: "192.168.0.1,10.0.0.0/24",
       markAsDefault: true,
@@ -59,11 +62,10 @@ describe("siteRouter", () => {
     expect(db.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.site.create).toHaveBeenCalledWith({
       data: {
-        configPath: "/path/to/config",
         DNS: "8.8.8.8",
         endpointAddress: "172.16.0.1",
-        hostname: undefined,
         id: 1,
+        interfaceName: "wg1",
         listenPort: 51_820,
         localAddresses: "192.168.0.1, 10.0.0.0/24",
         name: "Site 1",
@@ -86,8 +88,8 @@ describe("siteRouter", () => {
       settings: { findFirst: vi.fn().mockResolvedValue({ name: "wg_network", value: "172.16.0.0/16" }) },
       site: {
         findMany: vi.fn().mockResolvedValue([
-          { clients: [], hostname: null, id: 1, name: "Site 1" },
-          { clients: [], hostname: null, id: 2, name: "Site 2" },
+          { clients: [], id: 1, name: "Site 1", Release: [] },
+          { clients: [], id: 2, name: "Site 2", Release: [] },
         ]),
       },
       user: { findFirst: vi.fn().mockResolvedValue({ defaultSiteId: 2 }) },
@@ -118,14 +120,11 @@ describe("siteRouter", () => {
       ["update", "private_key", MALICIOUS_KEY],
       ["create", "public_key", MALICIOUS_KEY],
       ["update", "public_key", MALICIOUS_KEY],
-      ["create", "hostname", "-oProxyCommand=id"],
-      ["update", "hostname", "-oProxyCommand=id"],
-      ["create", "hostname", "host;id"],
-      ["update", "hostname", "$(id)"],
-      ["create", "config_path", '/etc/wg0.conf"; id; echo "'],
-      ["update", "config_path", "/etc/wireguard/a b.conf"],
-      ["create", "config_path", "relative/wg0.conf"],
-      ["update", "config_path", "/etc/wg0.conf;id"],
+      ["create", "interface_name", "wg0;id"],
+      ["update", "interface_name", "../etc/passwd"],
+      ["create", "interface_name", "-wg0"],
+      ["update", "interface_name", "wg 0"],
+      ["create", "interface_name", "a-very-long-interface-name"],
     ] as const)("%s rejects malicious %s", async (procedure, field, value) => {
       const caller = createCaller(dbWithoutAccess);
       const input = { ...base, [field]: value };
@@ -143,12 +142,11 @@ describe("siteRouter", () => {
       };
       const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
 
-      await createCaller(db).create({ ...base, hostname: "user@host.example.com", private_key: PRIVATE_KEY });
+      await createCaller(db).create({ ...base, private_key: PRIVATE_KEY });
 
       expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
       expect(tx.site.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          hostname: "user@host.example.com",
           privateKey: PRIVATE_KEY,
           publicKey: PUBLIC_KEY,
         }),
@@ -225,89 +223,146 @@ describe("siteRouter", () => {
     });
   });
 
-  describe("remote ssh commands", () => {
-    const CONFIG_PATH = "/etc/wireguard/wg0.conf";
-    const remoteSite = { clients: [], configPath: CONFIG_PATH, hostname: "user@host", id: 1 };
-
-    function setup() {
+  describe("deploy", () => {
+    function setup(overrides: { latestRelease?: { hash: string } | null } = {}) {
+      const site = { clients: [], id: 1, interfaceName: "wg0", name: "Site 1" };
+      const createdRelease = { id: 7, status: "pending" };
       const db = {
-        release: { create: vi.fn().mockResolvedValue({}) },
+        auditLog: { create: vi.fn().mockResolvedValue({}) },
+        release: {
+          create: vi.fn().mockResolvedValue(createdRelease),
+          findFirst: vi.fn().mockResolvedValue(overrides.latestRelease ?? null),
+        },
         settings: { findMany: vi.fn().mockResolvedValue([]) },
         site: {
-          findFirstOrThrow: vi.fn().mockResolvedValue(remoteSite),
+          findFirstOrThrow: vi.fn().mockResolvedValue(site),
           findMany: vi.fn().mockResolvedValue([]),
-          update: vi.fn().mockResolvedValue({ remoteConfigCheckedAt: new Date(), remoteConfigHash: "h" }),
         },
       };
-      vi.mocked(runCommand).mockResolvedValue("");
-      return { caller: createCaller(db), db };
+      return { caller: createCaller(db), createdRelease, db };
     }
 
-    function sshCall() {
-      const call = vi.mocked(runCommand).mock.calls.find(([cmd]) => cmd === "ssh");
-      expect(call).toBeDefined();
-      const [, args, options] = call!;
-      return { args: args as string[], options, script: (args as string[]).at(-1)! };
-    }
+    test("creates a pending release holding the rendered config and its hash", async () => {
+      const { caller, createdRelease, db } = setup();
 
-    test("write uses BatchMode and '--' immediately before the hostname", async () => {
-      await setup().caller.writeSiteConfigToDisk({ id: 1 });
+      const result = await caller.deploy({ id: 1 });
 
-      const { args } = sshCall();
-      expect(args).toContain("BatchMode=yes");
-      const hostIndex = args.indexOf("user@host");
-      expect(hostIndex).toBeGreaterThan(0);
-      expect(args[hostIndex - 1]).toBe("--");
+      expect(result).toEqual(createdRelease);
+      expect(db.release.create).toHaveBeenCalledWith({
+        data: {
+          createdById: "user-1",
+          data: RENDERED_CONFIG,
+          hash: compute_hash(RENDERED_CONFIG),
+          SiteId: 1,
+          status: "pending",
+        },
+      });
     });
 
-    test("write passes the config via input, not argv", async () => {
-      await setup().caller.writeSiteConfigToDisk({ id: 1 });
+    test("records the deploy in the audit log", async () => {
+      const { caller, db } = setup();
 
-      const { args, options } = sshCall();
-      expect(options).toEqual({ input: expect.stringContaining("secret-config-marker") });
-      expect(args.join(" ")).not.toContain("secret-config-marker");
+      await caller.deploy({ id: 1 });
+
+      expect(db.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actionType: ActionType.DEPLOY,
+          changedModel: "site",
+          changedModelId: 1,
+          createdById: "user-1",
+        }),
+      });
     });
 
-    test("write only uses sudo -n with commands permitted by the README sudoers rule", async () => {
-      await setup().caller.writeSiteConfigToDisk({ id: 1 });
-
-      const { script } = sshCall();
-      const allowed = [
-        `cp '${CONFIG_PATH}' '${CONFIG_PATH}.bak'`,
-        `cp '/tmp/wg-remote-config.conf' '${CONFIG_PATH}'`,
-        `chmod 600 '${CONFIG_PATH}'`,
-      ];
-      const sudoSegments = script.split(";").filter((segment) => /\bsudo\b/.test(segment));
-      expect(sudoSegments).toHaveLength(allowed.length);
-
-      const seen: string[] = [];
-      for (const segment of sudoSegments) {
-        const match = /\bsudo -n ((?:cp|chmod) .*?)(?: 2>\/dev\/null)?(?: \|\| true)?\s*$/.exec(segment);
-        expect(match, `unexpected sudo usage: ${segment}`).not.toBeNull();
-        expect(allowed).toContain(match![1]);
-        seen.push(match![1]!);
-      }
-      expect(seen).toEqual(allowed);
-      expect(script.match(/\bsudo\b/g)).toHaveLength(allowed.length);
-    });
-
-    test("write script does not use mktemp or sudo test", async () => {
-      await setup().caller.writeSiteConfigToDisk({ id: 1 });
-
-      const { script } = sshCall();
-      expect(script).not.toContain("mktemp");
-      expect(script).not.toMatch(/sudo\s+(-n\s+)?test/);
-    });
-
-    test("read path uses sudo -n cat with the quoted config path", async () => {
+    test("never shells out to reach the site", async () => {
       const { caller } = setup();
 
-      await caller.refreshRemoteConfig({ force: true, id: 1 });
+      await caller.deploy({ id: 1 });
 
-      const { args, script } = sshCall();
-      expect(script).toBe(`sudo -n cat '${CONFIG_PATH}'`);
-      expect(args).toContain("BatchMode=yes");
-      expect(args[args.indexOf("user@host") - 1]).toBe("--");
+      expect(runCommand).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("get", () => {
+    function setup(latestRelease: { data: string; hash: string } | null) {
+      const site = { clients: [], id: 1, interfaceName: "wg0", name: "Site 1" };
+      const db = {
+        release: { findFirst: vi.fn().mockResolvedValue(latestRelease) },
+        settings: { findMany: vi.fn().mockResolvedValue([]) },
+        site: {
+          findFirstOrThrow: vi.fn().mockResolvedValue(site),
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+        user: { findFirst: vi.fn().mockResolvedValue({ defaultSiteId: 1 }) },
+      };
+      return createCaller(db);
+    }
+
+    test("reports pending changes when nothing has been deployed yet", async () => {
+      const result = await setup(null).get({ id: 1 });
+
+      expect(result.config).toBe(RENDERED_CONFIG);
+      expect(result.deployedConfig).toBe("");
+      expect(result.site.configChanged).toBe(true);
+    });
+
+    test("reports pending changes when the latest release differs from the rendered config", async () => {
+      const result = await setup({ data: "old config", hash: compute_hash("old config") }).get({ id: 1 });
+
+      expect(result.deployedConfig).toBe("old config");
+      expect(result.site.configChanged).toBe(true);
+    });
+
+    test("reports up to date when the latest release matches the rendered config", async () => {
+      const result = await setup({ data: RENDERED_CONFIG, hash: compute_hash(RENDERED_CONFIG) }).get({ id: 1 });
+
+      expect(result.site.configChanged).toBe(false);
+      expect(result.site.isDefault).toBe(true);
+    });
+  });
+
+  describe("getAll needsUpdate", () => {
+    test("compares each site's rendered config with its latest release", async () => {
+      const db = {
+        settings: { findFirst: vi.fn().mockResolvedValue({ name: "wg_network", value: "172.16.0.0/16" }) },
+        site: {
+          findMany: vi.fn().mockResolvedValue([
+            { clients: [], id: 1, name: "Never deployed", Release: [] },
+            { clients: [], id: 2, name: "Stale", Release: [{ hash: compute_hash("old") }] },
+            { clients: [], id: 3, name: "Current", Release: [{ hash: compute_hash(RENDERED_CONFIG) }] },
+          ]),
+        },
+        user: { findFirst: vi.fn().mockResolvedValue(null) },
+      };
+
+      const sites = await createCaller(db).getAll();
+
+      expect(sites.map((site) => [site.name, site.needsUpdate])).toEqual([
+        ["Never deployed", true],
+        ["Stale", true],
+        ["Current", false],
+      ]);
+      for (const site of sites) expect(site).not.toHaveProperty("Release");
+    });
+
+    test("lists sites before the wg_network setting is configured", async () => {
+      const { generateWgServerConfig } =
+        await vi.importActual<typeof import("~/server/utils/common")>("~/server/utils/common");
+      const { generateWgServerConfig: mocked } = await import("~/server/utils/common");
+      vi.mocked(mocked).mockImplementationOnce(generateWgServerConfig);
+      const db = {
+        settings: { findFirst: vi.fn().mockResolvedValue(null) },
+        site: {
+          findMany: vi
+            .fn()
+            .mockResolvedValue([{ clients: [], id: 1, name: "Site 1", privateKey: PRIVATE_KEY, Release: [] }]),
+        },
+        user: { findFirst: vi.fn().mockResolvedValue(null) },
+      };
+
+      const sites = await createCaller(db).getAll();
+
+      expect(sites).toEqual([expect.objectContaining({ id: 1, needsUpdate: undefined })]);
     });
   });
 });

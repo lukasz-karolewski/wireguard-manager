@@ -122,17 +122,41 @@ model Site {
   postUp         String?
   postDown       String?
 
-  configPath String  @default("/etc/wireguard/wg0.conf")
-  hostname   String?
-
-  // Cached remote config info (for hosts with SSH configured)
-  remoteConfig          String?
-  remoteConfigHash      String?
-  remoteConfigCheckedAt DateTime?
+  // WireGuard interface name on the site (config lives at /etc/wireguard/<interfaceName>.conf)
+  interfaceName String @default("wg0")
 
   User    User[]
   Release Release[]
   clients Client[]  @relation("ClientSites")
+  agent   Agent?
+}
+
+// Runtime state of the agent running on a site (1:1). See docs/adr/0001-agent-based-config-distribution.md
+model Agent {
+  id     Int  @id @default(autoincrement())
+  siteId Int  @unique
+  site   Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  // Hash of the bearer credential; the credential itself is never stored
+  credentialHash String  @unique
+  version        String?
+  lastSeenAt     DateTime?
+  connected      Boolean   @default(false)
+
+  appliedReleaseId Int?
+  appliedRelease   Release? @relation(fields: [appliedReleaseId], references: [id], onDelete: SetNull)
+  appliedHash      String?
+  // applied | failed | rolled_back
+  lastApplyStatus  String?
+  lastApplyError   String?
+  lastApplyAt      DateTime?
+  driftDetected    Boolean   @default(false)
+  // [{ publicKey, endpoint, latestHandshake, rxBytes, txBytes }]
+  peerStatus       Json?
+
+  rollbackTimeoutSeconds Int       @default(90)
+  enrolledAt             DateTime  @default(now())
+  revokedAt              DateTime?
 }
 
 model Client {
@@ -160,7 +184,10 @@ model Release {
   createdBy   User     @relation(fields: [createdById], references: [id])
   hash        String
   data        String
-  pathWritten String?
+  // pending | applied | failed | rolled_back
+  status      String    @default("pending")
+  appliedAt   DateTime?
+  Agent       Agent[]
 
   @@index([hash])
 }

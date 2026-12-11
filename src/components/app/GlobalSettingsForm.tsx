@@ -17,25 +17,29 @@ interface GlobalSettingsFormProps {
 export const GlobalSettingsForm: FC<GlobalSettingsFormProps> = ({ settings }) => {
   const router = useRouter();
 
-  const { isPending: isPosting, mutate } = api.settings.set_wg_network.useMutation({
-    onError: (error) => {
-      toast.error(error.message);
-    },
-    onSuccess: () => {
-      router.refresh();
-      toast.success("Saved");
-    },
-  });
+  const setWgNetwork = api.settings.set_wg_network.useMutation();
+  const setAgentEndpoint = api.settings.set_agent_endpoint.useMutation();
+  const isPosting = setWgNetwork.isPending || setAgentEndpoint.isPending;
 
   return (
     <form
-      action={(formData: FormData) => {
+      action={async (formData: FormData) => {
         const wgNetwork = formData.get("wg_network");
+        const agentEndpoint = formData.get("agent_endpoint");
         if (!wgNetwork || typeof wgNetwork !== "string") {
           toast.error("Network value is required");
           return;
         }
-        mutate({ value: wgNetwork });
+        try {
+          await setWgNetwork.mutateAsync({ value: wgNetwork });
+          if (typeof agentEndpoint === "string" && agentEndpoint.trim()) {
+            await setAgentEndpoint.mutateAsync({ value: agentEndpoint.trim() });
+          }
+          router.refresh();
+          toast.success("Saved");
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "Failed to save");
+        }
       }}
       className="flex flex-col gap-6"
     >
@@ -44,6 +48,19 @@ export const GlobalSettingsForm: FC<GlobalSettingsFormProps> = ({ settings }) =>
         label="WireGuard network"
       >
         <Input className="font-mono" defaultValue={settings.wg_network} id="wg_network" name="wg_network" type="text" />
+      </FormField>
+      <FormField
+        help="URL site agents use to reach this server through the tunnel, e.g. http://10.10.1.1:8888. Required before enrolling agents."
+        label="Agent endpoint"
+      >
+        <Input
+          className="font-mono"
+          defaultValue={settings.agent_endpoint}
+          id="agent_endpoint"
+          name="agent_endpoint"
+          placeholder="http://<hub-tunnel-ip>:8888"
+          type="text"
+        />
       </FormField>
       <div className="flex justify-end">
         <Button disabled={isPosting} type="submit">

@@ -10,7 +10,6 @@ import { api } from "~/trpc/react";
 import type { RouterOutputs } from "~/trpc/shared";
 import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
-import { InfoCard } from "../ui/info-card";
 import PageHeader from "../ui/page-header";
 import { AddEditSiteModal, mapSiteForEdit } from "./AddEditSiteModal";
 import { ConfigDiff } from "./ConfigDiff";
@@ -21,28 +20,17 @@ interface SiteDetailProps {
 
 export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
   const router = useRouter();
-  const { data: writeCheck } = api.site.needsWrite.useQuery({ id: data.site.id });
-
   const refresh = () => {
     router.refresh();
   };
 
-  const { isPending: isPosting, mutate: writeConfig } = api.site.writeSiteConfigToDisk.useMutation({
+  const { isPending: isDeploying, mutate: deploy } = api.site.deploy.useMutation({
     onError: (err) => {
       toast.error(err.message);
     },
-    onSuccess: (ret) => {
-      switch (ret) {
-        case "no_changes": {
-          toast.success("Config is identical, no changes were made");
-          break;
-        }
-        case "written": {
-          toast.success("Config written");
-          router.refresh();
-          break;
-        }
-      }
+    onSuccess: () => {
+      toast.success("Release created");
+      router.refresh();
     },
   });
 
@@ -50,19 +38,6 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
     onSuccess: () => {
       toast.success(`${data.site.name} is now the default site`);
       router.refresh();
-    },
-  });
-
-  const { isPending: isTesting, mutate: testSshConnection } = api.site.testSshConnection.useMutation({
-    onError: (error) => {
-      toast.error(error.message);
-    },
-    onSuccess: (result) => {
-      if (result.success) {
-        toast.success(result.message);
-      } else {
-        toast.error(result.message);
-      }
     },
   });
 
@@ -84,17 +59,6 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
         parentHref="/sites"
         title={data.site.name}
       >
-        {data.site.hostname && (
-          <Button
-            disabled={isTesting}
-            onClick={() => {
-              testSshConnection({ id: data.site.id });
-            }}
-            variant="ghost"
-          >
-            {isTesting ? "Testing…" : "Test SSH"}
-          </Button>
-        )}
         <Button
           onClick={() => {
             void navigator.clipboard.writeText(data.config);
@@ -127,26 +91,16 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
           </Button>
         )}
         <Button
-          disabled={isPosting || !data.site.configChanged}
+          disabled={isDeploying || !data.site.configChanged}
           onClick={() => {
-            writeConfig({ id: data.site.id });
+            deploy({ id: data.site.id });
           }}
           variant="default"
         >
-          Write config
+          Deploy
         </Button>
       </PageHeader>
-      <div className="flex flex-col gap-4">
-        {!!writeCheck?.errorMessage && (
-          <InfoCard items={[{ label: "Remote read failed", value: writeCheck.errorMessage }]} tone="danger" />
-        )}
-        <ConfigDiff
-          leftLabel="Current"
-          newValue={writeCheck?.config ?? data.config}
-          oldValue={writeCheck?.currentConfig ?? ""}
-          rightLabel="Generated"
-        />
-      </div>
+      <ConfigDiff leftLabel="Deployed" newValue={data.config} oldValue={data.deployedConfig} rightLabel="Generated" />
     </>
   );
 };

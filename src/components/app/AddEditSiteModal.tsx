@@ -25,12 +25,11 @@ interface Props {
 
 export function mapSiteForEdit(site: Site): RouterInputs["site"]["update"] {
   return {
-    config_path: site.configPath,
     dns: site.DNS ?? undefined,
     dns_pihole: site.piholeDNS ?? undefined,
     endpointAddress: site.endpointAddress,
-    hostname: site.hostname ?? undefined,
     id: site.id,
+    interface_name: site.interfaceName,
     listenPort: site.listenPort,
     localAddresses: site.localAddresses,
     name: site.name,
@@ -48,7 +47,7 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
 
   const { handleSubmit, register } = useForm<FormValues>({
     defaultValues: isAdd
-      ? { config_path: "/etc/wireguard/wg0.conf", listenPort: 51_820 }
+      ? { interface_name: "wg0", listenPort: 51_820 }
       : {
           ...site,
         },
@@ -107,15 +106,11 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
                 {...register("id", { max: 255, min: 1, required: true, valueAsNumber: true })}
               />
             </FormField>
-            <FormField label="Config path">
-              <Input className="font-mono" {...register("config_path", { required: false })} />
-            </FormField>
-
             <FormField
-              help="SSH hostname for writing the config remotely. Leave empty to use the local file system."
-              label="Hostname (SSH)"
+              help="WireGuard interface on the site, e.g. wg0 (/etc/wireguard/wg0.conf)"
+              label="Interface name"
             >
-              <Input placeholder="e.g. server.example.com" {...register("hostname", { required: false })} />
+              <Input className="font-mono" {...register("interface_name", { required: false })} />
             </FormField>
 
             <label className="flex items-start gap-3">
