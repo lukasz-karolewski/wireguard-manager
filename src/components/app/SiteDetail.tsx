@@ -72,7 +72,7 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
           <span className="inline-flex flex-wrap items-center gap-2">
             <span className="font-mono text-label">{data.site.endpointAddress}</span>
             {data.site.isDefault && <Badge variant="accent">Default</Badge>}
-            {data.site.configChanged ? (
+            {data.site.needsDeploy ? (
               <Badge variant="warning">Needs redeploy</Badge>
             ) : (
               <Badge variant="success">Up to date</Badge>
@@ -118,7 +118,7 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
           </Button>
         )}
         <Button
-          disabled={isDeploying || !data.site.configChanged}
+          disabled={isDeploying || !data.site.needsDeploy}
           onClick={() => {
             deploy({ id: data.site.id });
           }}

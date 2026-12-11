@@ -391,6 +391,31 @@ describe("siteRouter", () => {
       expect(result.site.configChanged).toBe(false);
       expect(result.site.isDefault).toBe(true);
     });
+
+    test.each([
+      ["pending", false],
+      ["applied", false],
+      ["failed", true],
+      ["rolled_back", true],
+      ["superseded", true],
+    ])("an unchanged config whose latest release is %s needs a deploy: %s", async (status, needsDeploy) => {
+      const result = await setup({ data: RENDERED_CONFIG, hash: compute_hash(RENDERED_CONFIG), status } as never).get({
+        id: 1,
+      });
+
+      expect(result.site.configChanged).toBe(false);
+      expect(result.site.needsDeploy).toBe(needsDeploy);
+    });
+
+    test("a changed config always needs a deploy", async () => {
+      const result = await setup({
+        data: "old config",
+        hash: compute_hash("old config"),
+        status: "applied",
+      } as never).get({ id: 1 });
+
+      expect(result.site.needsDeploy).toBe(true);
+    });
   });
 
   describe("getAll needsUpdate", () => {
@@ -398,8 +423,9 @@ describe("siteRouter", () => {
       const db = {
         release: {
           findMany: vi.fn().mockResolvedValue([
-            { hash: compute_hash("old"), SiteId: 2 },
-            { hash: compute_hash(RENDERED_CONFIG), SiteId: 3 },
+            { hash: compute_hash("old"), SiteId: 2, status: "applied" },
+            { hash: compute_hash(RENDERED_CONFIG), SiteId: 3, status: "applied" },
+            { hash: compute_hash(RENDERED_CONFIG), SiteId: 4, status: "failed" },
           ]),
         },
         settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
@@ -408,6 +434,7 @@ describe("siteRouter", () => {
             { clients: [], id: 1, name: "Never deployed" },
             { clients: [], id: 2, name: "Stale" },
             { clients: [], id: 3, name: "Current" },
+            { clients: [], id: 4, name: "Failed apply" },
           ]),
         },
         user: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -415,9 +442,10 @@ describe("siteRouter", () => {
 
       const sites = await createCaller(db).getAll();
 
-      // Listed by name.
+      // Listed by name. A failed apply of an unchanged config still needs a (re)deploy.
       expect(sites.map((site) => [site.name, site.needsUpdate])).toEqual([
         ["Current", false],
+        ["Failed apply", true],
         ["Never deployed", true],
         ["Stale", true],
       ]);

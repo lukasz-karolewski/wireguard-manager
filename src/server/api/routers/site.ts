@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type { Prisma } from "~/generated/prisma/client";
-import type { ReleaseStatus } from "~/lib/release-status";
+import { needsDeploy, type ReleaseStatus } from "~/lib/release-status";
 import { announceRelease } from "~/server/agent/events";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
@@ -122,7 +122,7 @@ export const siteRouter = createTRPCRouter({
         getDefaultSiteId(ctx),
         ctx.db.release.findFirst({
           orderBy: { id: "desc" },
-          select: { data: true, hash: true },
+          select: { data: true, hash: true, status: true },
           where: { SiteId: input.id },
         }),
       ]);
@@ -130,7 +130,12 @@ export const siteRouter = createTRPCRouter({
       return {
         config,
         deployedConfig: latestRelease?.data ?? "",
-        site: { ...site, configChanged: hash !== latestRelease?.hash, isDefault: site.id === defaultSiteId },
+        site: {
+          ...site,
+          configChanged: hash !== latestRelease?.hash,
+          isDefault: site.id === defaultSiteId,
+          needsDeploy: needsDeploy(hash, latestRelease),
+        },
       };
     }),
 
@@ -139,9 +144,13 @@ export const siteRouter = createTRPCRouter({
       getDefaultSiteId(ctx),
       loadAllSiteConfigs(ctx.db),
       // Newest release per site: `distinct` keeps the first row per site in this order.
-      ctx.db.release.findMany({ distinct: ["SiteId"], orderBy: { id: "desc" }, select: { hash: true, SiteId: true } }),
+      ctx.db.release.findMany({
+        distinct: ["SiteId"],
+        orderBy: { id: "desc" },
+        select: { hash: true, SiteId: true, status: true },
+      }),
     ]);
-    const latestHash = new Map(latestReleases.map((release) => [release.SiteId, release.hash]));
+    const latestBySite = new Map(latestReleases.map((release) => [release.SiteId, release]));
 
     return sites
       .toSorted((a, b) => a.name.localeCompare(b.name))
@@ -151,7 +160,7 @@ export const siteRouter = createTRPCRouter({
         isDefault: site.id === defaultSiteId,
         // Rendered config differs from the latest deployed release (or nothing deployed yet). Unknown until the
         // network is configured, since the config can't be rendered without it.
-        needsUpdate: rendered ? rendered.hash !== latestHash.get(site.id) : undefined,
+        needsUpdate: rendered ? needsDeploy(rendered.hash, latestBySite.get(site.id)) : undefined,
       }));
   }),
 

@@ -27,7 +27,14 @@ vi.mock("~/trpc/react", () => {
 const data = {
   config: "[Interface]\n",
   deployedConfig: "[Interface]\n",
-  site: { configChanged: false, endpointAddress: "hub.example.com:51820", id: 1, isDefault: true, name: "Hub" },
+  site: {
+    configChanged: false,
+    endpointAddress: "hub.example.com:51820",
+    id: 1,
+    isDefault: true,
+    name: "Hub",
+    needsDeploy: false,
+  },
 } as RouterOutputs["site"]["get"];
 
 const status: RouterOutputs["agent"]["getStatus"] = {
@@ -64,7 +71,7 @@ const releases: RouterOutputs["agent"]["getReleases"] = [
   },
 ];
 
-function renderDetail(overrides: { configChanged?: boolean } = {}) {
+function renderDetail(overrides: { configChanged?: boolean; needsDeploy?: boolean } = {}) {
   return render(
     <SiteDetail
       agentEndpointSet={true}
@@ -78,10 +85,18 @@ function renderDetail(overrides: { configChanged?: boolean } = {}) {
 
 describe("SiteDetail", () => {
   test("flags pending config changes as needing a redeploy", () => {
-    renderDetail({ configChanged: true });
+    renderDetail({ configChanged: true, needsDeploy: true });
 
     expect(screen.getByText("Needs redeploy")).toBeInTheDocument();
     expect(screen.queryByText("Up to date")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /deploy/i })).toBeEnabled();
+  });
+
+  test("lets a failed release of an unchanged config be deployed again", () => {
+    renderDetail({ configChanged: false, needsDeploy: true });
+
+    expect(screen.getByText("Needs redeploy")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /deploy/i })).toBeEnabled();
   });
 
   test("shows the site as up to date when nothing changed since the last release", () => {
@@ -89,6 +104,7 @@ describe("SiteDetail", () => {
 
     expect(screen.getByText("Up to date")).toBeInTheDocument();
     expect(screen.queryByText("Needs redeploy")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /deploy/i })).toBeDisabled();
   });
 
   test("shows the agent's status, its peers and the site's releases", () => {
