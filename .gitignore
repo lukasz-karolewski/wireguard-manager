@@ -25,6 +25,8 @@ prisma/*.db-journal
 
 #local testing files
 wg*
+# Go agent sources (wgconf, cmd/wg-agent) are not WireGuard configs
+!/agent/**/wg*
 .aider*
 src/generated/*
 db/
