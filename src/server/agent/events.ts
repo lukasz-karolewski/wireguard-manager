@@ -32,7 +32,7 @@ export function subscribeToSite(siteId: number, listener: AgentStreamListener): 
 }
 
 /** Pushes a new desired release (a Deploy) to every open stream of the site. */
-export function publishRelease(siteId: number, release: ReleaseEvent): void {
+export function announceRelease(siteId: number, release: ReleaseEvent): void {
   hub().emitter.emit(channel(siteId), { release, type: "release" } satisfies AgentStreamEvent);
 }
 

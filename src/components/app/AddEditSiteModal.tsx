@@ -20,6 +20,8 @@ import { Textarea } from "../ui/textarea";
 type FormValues = RouterInputs["site"]["create"];
 
 interface Props {
+  /** The site has an enrolled agent, which owns its key: re-keying goes through enrollment, not this form. */
+  keyManagedByAgent?: boolean;
   site?: RouterInputs["site"]["update"];
 }
 
@@ -35,12 +37,11 @@ export function mapSiteForEdit(site: Site): RouterInputs["site"]["update"] {
     name: site.name,
     postDown: site.postDown ?? undefined,
     postUp: site.postUp ?? undefined,
-    private_key: site.privateKey ?? undefined,
-    public_key: site.publicKey,
+    public_key: site.publicKey ?? undefined,
   };
 }
 
-export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
+export const AddEditSiteModal = NiceModal.create<Props>(({ keyManagedByAgent = false, site }) => {
   const modal = useModal();
   const isAdd = !site;
   const router = useRouter();
@@ -137,12 +138,19 @@ export const AddEditSiteModal = NiceModal.create<Props>(({ site }) => {
               />
             </FormField>
 
-            <FormField help="Leave empty to generate a key." label="Private key">
-              <Input className="font-mono" {...register("private_key", { required: false })} />
-            </FormField>
-
-            <FormField help="Leave empty to generate a key." label="Public key">
-              <Input className="font-mono" {...register("public_key", { required: false })} />
+            <FormField
+              help={
+                keyManagedByAgent
+                  ? "Set by the site's agent. To re-key, enroll the agent again with its new key."
+                  : "Usually left empty: the site keeps its own private key and enrolling its agent sets this."
+              }
+              label="Public key"
+            >
+              <Input
+                className="font-mono"
+                disabled={keyManagedByAgent}
+                {...register("public_key", { required: false })}
+              />
             </FormField>
 
             <FormField help="Each line runs as a separate PostUp command." label="PostUp script">

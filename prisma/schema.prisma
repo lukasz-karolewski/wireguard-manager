@@ -112,8 +112,10 @@ model Site {
   name      String
 
   listenPort      Int     @default(51820)
+  // Legacy: only sites created before agent enrollment still hold one; enrolling clears it. Never written by the app.
   privateKey      String?
-  publicKey       String
+  // Set by agent enrollment (or entered for a site without an agent); null until known.
+  publicKey       String?
   endpointAddress String
 
   DNS            String?

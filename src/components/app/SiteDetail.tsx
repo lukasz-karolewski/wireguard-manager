@@ -78,7 +78,10 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
         </Button>
         <Button
           onClick={async () => {
-            await NiceModal.show(AddEditSiteModal, { site: mapSiteForEdit(data.site) });
+            await NiceModal.show(AddEditSiteModal, {
+              keyManagedByAgent: Boolean(enrollment),
+              site: mapSiteForEdit(data.site),
+            });
             refresh();
           }}
           variant="ghost"

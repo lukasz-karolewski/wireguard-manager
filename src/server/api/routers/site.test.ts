@@ -25,6 +25,8 @@ const RENDERED_CONFIG = "[Interface]\nPrivateKey = secret-config-marker\n";
 // Real-format WireGuard keys (generated with `wg genkey | wg pubkey`)
 const PRIVATE_KEY = "2MFTeIfiwt1UdMfPpkFPZPayaXnJpEG8EZ2M6GKeaGE=";
 const PUBLIC_KEY = "ewGJcV0JRgH3IZ1DBo7gpNETPA0WEuOAzSVaT86iMDE=";
+const OTHER_PUBLIC_KEY = "Y2FiaW5QdWJsaWNLZXlBQUFBQUFBQUFBQUFBQUFBQUE=";
+const WG_NETWORK = { name: "wg_network", value: "172.16.0.0/16" };
 const MALICIOUS_KEY = `";touch /tmp/x;echo "`.padEnd(44, "a");
 
 beforeEach(() => {
@@ -73,7 +75,6 @@ describe("siteRouter", () => {
         piholeDNS: "192.168.0.2",
         postDown: undefined,
         postUp: undefined,
-        privateKey: null,
         publicKey: PUBLIC_KEY,
       },
     });
@@ -81,16 +82,19 @@ describe("siteRouter", () => {
       data: { defaultSiteId: 1 },
       where: { id: "user-1" },
     });
-    expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ actionType: ActionType.CREATE, changedModel: "site", changedModelId: 1 }),
+    });
   });
 
   test("getAll should return all sites with default flag and assigned network", async () => {
     const db = {
-      settings: { findFirst: vi.fn().mockResolvedValue({ name: "wg_network", value: "172.16.0.0/16" }) },
+      release: { findMany: vi.fn().mockResolvedValue([]) },
+      settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
       site: {
         findMany: vi.fn().mockResolvedValue([
-          { clients: [], id: 1, name: "Site 1", Release: [] },
-          { clients: [], id: 2, name: "Site 2", Release: [] },
+          { clients: [], id: 1, name: "Site 1" },
+          { clients: [], id: 2, name: "Site 2" },
         ]),
       },
       user: { findFirst: vi.fn().mockResolvedValue({ defaultSiteId: 2 }) },
@@ -98,7 +102,6 @@ describe("siteRouter", () => {
 
     const sites = await createCaller(db).getAll();
 
-    expect(db.settings.findFirst).toHaveBeenCalledWith({ where: { name: "wg_network" } });
     expect(sites).toEqual([
       expect.objectContaining({ assignedNetwork: "172.16.1.0/24", id: 1, isDefault: false, name: "Site 1" }),
       expect.objectContaining({ assignedNetwork: "172.16.2.0/24", id: 2, isDefault: true, name: "Site 2" }),
@@ -117,8 +120,6 @@ describe("siteRouter", () => {
     }
 
     test.each([
-      ["create", "private_key", MALICIOUS_KEY],
-      ["update", "private_key", MALICIOUS_KEY],
       ["create", "public_key", MALICIOUS_KEY],
       ["update", "public_key", MALICIOUS_KEY],
       ["create", "interface_name", "wg0;id"],
@@ -133,111 +134,127 @@ describe("siteRouter", () => {
       await expect(caller[procedure](input)).rejects.toThrow();
       expectNoCommandsOrWrites();
     });
+  });
 
-    test("create passes a valid private key to wgPubkey via the helper, not a shell", async () => {
-      vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
+  describe("site keys live on the site", () => {
+    const base = { endpointAddress: "172.16.0.1", id: 1, name: "Site 1" };
+
+    function setupCreate() {
       const tx = {
         auditLog: { create: vi.fn().mockResolvedValue({}) },
         site: { create: vi.fn().mockResolvedValue({ id: 1 }) },
         user: { update: vi.fn() },
       };
       const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
+      return { caller: createCaller(db), tx };
+    }
 
-      await createCaller(db).create({ ...base, private_key: PRIVATE_KEY });
-
-      expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
-      expect(tx.site.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          privateKey: PRIVATE_KEY,
-          publicKey: PUBLIC_KEY,
-        }),
-      });
-    });
-  });
-
-  describe("update key handling", () => {
-    const base = { endpointAddress: "172.16.0.1", id: 1, name: "Site 1" };
-    const NEW_PRIVATE_KEY = "GBUSbmGwQKVjhM3HkcyEyPKSaV2fJl9yGx3d6RnJm10=";
-
-    function setup() {
+    function setupUpdate(site: { agent: null | { id: number }; publicKey: null | string }) {
       const tx = {
         auditLog: { create: vi.fn().mockResolvedValue({}) },
-        site: { update: vi.fn().mockResolvedValue({ id: 1 }) },
+        site: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 1, ...site }),
+          update: vi.fn().mockResolvedValue({ id: 1 }),
+        },
       };
       const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
       return { caller: createCaller(db), tx };
     }
 
-    test("stores a given private key and derives the public key", async () => {
-      vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
-      const { caller, tx } = setup();
+    const writtenData = (mock: ReturnType<typeof vi.fn>) =>
+      (mock.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
 
-      await caller.update({ ...base, private_key: PRIVATE_KEY });
+    test("creating a site without a key neither generates nor stores one", async () => {
+      const { caller, tx } = setupCreate();
 
-      expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
+      await caller.create(base);
+
       expect(wgGenkey).not.toHaveBeenCalled();
-      expect(tx.site.update).toHaveBeenCalledWith({
-        data: expect.objectContaining({ privateKey: PRIVATE_KEY, publicKey: PUBLIC_KEY }),
-        where: { id: 1 },
-      });
+      expect(wgPubkey).not.toHaveBeenCalled();
+      const data = writtenData(tx.site.create);
+      expect(data.publicKey).toBeNull();
+      expect(data).not.toHaveProperty("privateKey");
     });
 
-    test("stores a given public key and clears the private key", async () => {
-      const { caller, tx } = setup();
+    test("a private key sent with a new site is never stored", async () => {
+      const { caller, tx } = setupCreate();
+
+      await caller.create({ ...base, private_key: PRIVATE_KEY, public_key: PUBLIC_KEY } as typeof base);
+
+      expect(JSON.stringify(tx.site.create.mock.calls)).not.toContain(PRIVATE_KEY);
+      expect(writtenData(tx.site.create).publicKey).toBe(PUBLIC_KEY);
+    });
+
+    test("an empty public key is stored as no key, never as an empty string", async () => {
+      const { caller, tx } = setupCreate();
+
+      await caller.create({ ...base, public_key: "" });
+
+      expect(writtenData(tx.site.create).publicKey).toBeNull();
+    });
+
+    test("editing a site without an agent can set its public key", async () => {
+      const { caller, tx } = setupUpdate({ agent: null, publicKey: null });
 
       await caller.update({ ...base, public_key: PUBLIC_KEY });
 
-      expect(wgGenkey).not.toHaveBeenCalled();
-      expect(wgPubkey).not.toHaveBeenCalled();
-      expect(tx.site.update).toHaveBeenCalledWith({
-        data: expect.objectContaining({ privateKey: "", publicKey: PUBLIC_KEY }),
-        where: { id: 1 },
-      });
+      expect(writtenData(tx.site.update).publicKey).toBe(PUBLIC_KEY);
+      expect(writtenData(tx.site.update)).not.toHaveProperty("privateKey");
     });
 
-    test("rotates the keypair when both keys are explicitly sent empty", async () => {
-      vi.mocked(wgGenkey).mockResolvedValue(NEW_PRIVATE_KEY);
-      vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
-      const { caller, tx } = setup();
+    test("clearing the public key of a site without an agent stores no key", async () => {
+      const { caller, tx } = setupUpdate({ agent: null, publicKey: PUBLIC_KEY });
 
-      await caller.update({ ...base, private_key: "", public_key: "" });
+      await caller.update({ ...base, public_key: "" });
 
-      expect(wgGenkey).toHaveBeenCalledTimes(1);
-      expect(wgPubkey).toHaveBeenCalledWith(NEW_PRIVATE_KEY);
-      expect(tx.site.update).toHaveBeenCalledWith({
-        data: expect.objectContaining({ privateKey: NEW_PRIVATE_KEY, publicKey: PUBLIC_KEY }),
-        where: { id: 1 },
-      });
+      expect(writtenData(tx.site.update).publicKey).toBeNull();
     });
 
-    test("leaves keys untouched when both key fields are omitted", async () => {
-      const { caller, tx } = setup();
+    test.each([
+      ["replaced", OTHER_PUBLIC_KEY],
+      ["cleared", ""],
+    ])("an enrolled site's public key cannot be %s by editing it", async (_change, publicKey) => {
+      const { caller, tx } = setupUpdate({ agent: { id: 1 }, publicKey: PUBLIC_KEY });
+
+      await expect(caller.update({ ...base, public_key: publicKey })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(tx.site.update).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+    });
+
+    test("editing an enrolled site with its unchanged public key saves the other fields", async () => {
+      const { caller, tx } = setupUpdate({ agent: { id: 1 }, publicKey: PUBLIC_KEY });
+
+      await caller.update({ ...base, name: "Renamed", public_key: PUBLIC_KEY });
+
+      expect(writtenData(tx.site.update)).toMatchObject({ name: "Renamed" });
+    });
+
+    test("leaves the key untouched when the public key field is omitted", async () => {
+      const { caller, tx } = setupUpdate({ agent: { id: 1 }, publicKey: PUBLIC_KEY });
 
       await caller.update(base);
 
-      expect(wgGenkey).not.toHaveBeenCalled();
-      expect(wgPubkey).not.toHaveBeenCalled();
-      expect(tx.site.update).toHaveBeenCalledTimes(1);
-      const { data } = tx.site.update.mock.calls[0]![0] as { data: Record<string, unknown> };
+      const data = writtenData(tx.site.update);
       expect(data).not.toHaveProperty("privateKey");
       expect(data).not.toHaveProperty("publicKey");
+      expect(tx.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ actionType: ActionType.UPDATE, changedModel: "site", changedModelId: 1 }),
+      });
     });
   });
 
   describe("deploy", () => {
-    function setup(overrides: { latestRelease?: { hash: string } | null } = {}) {
+    function setup() {
       const site = { clients: [], id: 1, interfaceName: "wg0", name: "Site 1" };
       const createdRelease = { id: 7, status: "pending" };
       const db = {
+        $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(db)),
         auditLog: { create: vi.fn().mockResolvedValue({}) },
-        release: {
-          create: vi.fn().mockResolvedValue(createdRelease),
-          findFirst: vi.fn().mockResolvedValue(overrides.latestRelease ?? null),
-        },
-        settings: { findMany: vi.fn().mockResolvedValue([]) },
+        release: { create: vi.fn().mockResolvedValue(createdRelease) },
+        settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
         site: {
-          findFirstOrThrow: vi.fn().mockResolvedValue(site),
           findMany: vi.fn().mockResolvedValue([]),
+          findUniqueOrThrow: vi.fn().mockResolvedValue(site),
         },
       };
       return { caller: createCaller(db), createdRelease, db };
@@ -291,9 +308,12 @@ describe("siteRouter", () => {
       expect(site2).toEqual([]);
     });
 
-    test("pushes nothing when the release cannot be created", async () => {
+    test.each([
+      ["the release", "release"],
+      ["the audit log entry", "auditLog"],
+    ] as const)("pushes nothing and fails when %s cannot be written", async (_name, table) => {
       const { caller, db } = setup();
-      db.release.create.mockRejectedValueOnce(new Error("db down"));
+      db[table].create.mockRejectedValueOnce(new Error("db down"));
       const events: AgentStreamEvent[] = [];
       const unsubscribe = subscribeToSite(1, (event) => events.push(event));
 
@@ -301,6 +321,29 @@ describe("siteRouter", () => {
       unsubscribe();
 
       expect(events).toEqual([]);
+    });
+
+    test("writes the release and its audit log entry in one transaction", async () => {
+      const { caller, db } = setup();
+      const inTransaction: string[] = [];
+      db.$transaction.mockImplementationOnce(async (fn: (tx: unknown) => unknown) => {
+        const tx = {
+          auditLog: { create: vi.fn(async () => inTransaction.push("auditLog")) },
+          release: {
+            create: vi.fn(async () => {
+              inTransaction.push("release");
+              return { id: 7 };
+            }),
+          },
+        };
+        return fn(tx);
+      });
+
+      await caller.deploy({ id: 1 });
+
+      expect(inTransaction.toSorted()).toEqual(["auditLog", "release"]);
+      expect(db.release.create).not.toHaveBeenCalled();
+      expect(db.auditLog.create).not.toHaveBeenCalled();
     });
 
     test("never shells out to reach the site", async () => {
@@ -317,10 +360,10 @@ describe("siteRouter", () => {
       const site = { clients: [], id: 1, interfaceName: "wg0", name: "Site 1" };
       const db = {
         release: { findFirst: vi.fn().mockResolvedValue(latestRelease) },
-        settings: { findMany: vi.fn().mockResolvedValue([]) },
+        settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
         site: {
-          findFirstOrThrow: vi.fn().mockResolvedValue(site),
           findMany: vi.fn().mockResolvedValue([]),
+          findUniqueOrThrow: vi.fn().mockResolvedValue(site),
         },
         user: { findFirst: vi.fn().mockResolvedValue({ defaultSiteId: 1 }) },
       };
@@ -353,12 +396,18 @@ describe("siteRouter", () => {
   describe("getAll needsUpdate", () => {
     test("compares each site's rendered config with its latest release", async () => {
       const db = {
-        settings: { findFirst: vi.fn().mockResolvedValue({ name: "wg_network", value: "172.16.0.0/16" }) },
+        release: {
+          findMany: vi.fn().mockResolvedValue([
+            { hash: compute_hash("old"), SiteId: 2 },
+            { hash: compute_hash(RENDERED_CONFIG), SiteId: 3 },
+          ]),
+        },
+        settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
         site: {
           findMany: vi.fn().mockResolvedValue([
-            { clients: [], id: 1, name: "Never deployed", Release: [] },
-            { clients: [], id: 2, name: "Stale", Release: [{ hash: compute_hash("old") }] },
-            { clients: [], id: 3, name: "Current", Release: [{ hash: compute_hash(RENDERED_CONFIG) }] },
+            { clients: [], id: 1, name: "Never deployed" },
+            { clients: [], id: 2, name: "Stale" },
+            { clients: [], id: 3, name: "Current" },
           ]),
         },
         user: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -366,26 +415,23 @@ describe("siteRouter", () => {
 
       const sites = await createCaller(db).getAll();
 
+      // Listed by name.
       expect(sites.map((site) => [site.name, site.needsUpdate])).toEqual([
+        ["Current", false],
         ["Never deployed", true],
         ["Stale", true],
-        ["Current", false],
       ]);
-      for (const site of sites) expect(site).not.toHaveProperty("Release");
+      for (const site of sites) {
+        expect(site).not.toHaveProperty("rendered");
+        expect(site).not.toHaveProperty("clients");
+      }
     });
 
     test("lists sites before the wg_network setting is configured", async () => {
-      const { generateWgServerConfig } =
-        await vi.importActual<typeof import("~/server/utils/common")>("~/server/utils/common");
-      const { generateWgServerConfig: mocked } = await import("~/server/utils/common");
-      vi.mocked(mocked).mockImplementationOnce(generateWgServerConfig);
       const db = {
-        settings: { findFirst: vi.fn().mockResolvedValue(null) },
-        site: {
-          findMany: vi
-            .fn()
-            .mockResolvedValue([{ clients: [], id: 1, name: "Site 1", privateKey: PRIVATE_KEY, Release: [] }]),
-        },
+        release: { findMany: vi.fn().mockResolvedValue([]) },
+        settings: { findMany: vi.fn().mockResolvedValue([]) },
+        site: { findMany: vi.fn().mockResolvedValue([{ clients: [], id: 1, name: "Site 1" }]) },
         user: { findFirst: vi.fn().mockResolvedValue(null) },
       };
 

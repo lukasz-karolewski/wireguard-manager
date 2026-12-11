@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { closeSiteStreams, publishRelease } from "~/server/agent/events";
+import { announceRelease, closeSiteStreams } from "~/server/agent/events";
 import { errorResponseSchema, releaseEventSchema } from "~/server/agent/protocol";
 import type { FakeAgentWorld } from "~/server/agent/testing/fake-db";
 import { readFixture, readJsonFixture } from "~/server/agent/testing/fixtures";
@@ -92,8 +92,8 @@ describe("GET /api/agent/events", () => {
     const stream = await connect();
     const before = stream.text();
 
-    publishRelease(1, NEW_RELEASE);
-    publishRelease(2, { hash: "b".repeat(64), releaseId: 45 });
+    announceRelease(1, NEW_RELEASE);
+    announceRelease(2, { hash: "b".repeat(64), releaseId: 45 });
     await settle();
 
     expect(stream.text()).toBe(before + releaseFrame(NEW_RELEASE));
@@ -106,7 +106,7 @@ describe("GET /api/agent/events", () => {
       agentRequest("/api/agent/events", { credential: HUB_CREDENTIAL, ip: HUB_TUNNEL_IP, signal: controller.signal }),
     );
     // Lands before the stream has read the site's current release (still 42 in the database snapshot).
-    publishRelease(1, NEW_RELEASE);
+    announceRelease(1, NEW_RELEASE);
     const reader = response.body!.getReader();
     await settle();
     let text = "";
@@ -161,7 +161,7 @@ describe("GET /api/agent/events", () => {
     await settle();
     expect(hubAgent()).toMatchObject({ connected: true });
 
-    publishRelease(1, NEW_RELEASE);
+    announceRelease(1, NEW_RELEASE);
     await settle();
     expect(second.text()).toContain(releaseFrame(NEW_RELEASE));
 
@@ -176,7 +176,7 @@ describe("GET /api/agent/events", () => {
     await settle();
     const after = stream.text();
 
-    publishRelease(1, NEW_RELEASE);
+    announceRelease(1, NEW_RELEASE);
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
     await settle();
 

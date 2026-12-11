@@ -35,7 +35,7 @@ export function generateClientConfig(settings: Settings[], site: Site, client: C
 
     [Peer]
     Endpoint = ${site.endpointAddress}
-    PublicKey = ${site.publicKey}
+    PublicKey = ${site.publicKey ?? ""}
     AllowedIPs = ${
       type === ClientConfigType.localOnly ||
       type === ClientConfigType.localOnlyDNS ||
