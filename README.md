@@ -37,8 +37,8 @@ tunnel**, so sites need no inbound ports, no SSH access, and no sudoers rules.
   never overwritten automatically.
 
 Background: [ADR 0001](docs/adr/0001-agent-based-config-distribution.md). Wire protocol:
-[`docs/agent-protocol.md`](docs/agent-protocol.md). Migrating existing SSH-managed sites:
-`docs/agent-migration.md` (coming with the agent release).
+[`docs/agent-protocol.md`](docs/agent-protocol.md). Migrating existing SSH-managed sites, re-keying, recovery
+and agent releases: [`docs/agent-migration.md`](docs/agent-migration.md).
 
 ### Step 1 - deploy and configure wireguard-manager
 

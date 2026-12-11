@@ -10,7 +10,7 @@
 #   --interface IFACE  WireGuard interface for --adopt (default wg0)
 #
 # Environment:
-#   WG_AGENT_VERSION   release tag to install (e.g. v1.2.3); default: latest release
+#   WG_AGENT_VERSION   release tag to install (e.g. agent-v1.2.3); default: latest release
 #
 # On a site that is already enrolled (/etc/wg-agent/agent.json exists) and run
 # without key options, this is an upgrade: the binary and unit are replaced
