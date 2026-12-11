@@ -12,13 +12,16 @@ import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
 import PageHeader from "../ui/page-header";
 import { AddEditSiteModal, mapSiteForEdit } from "./AddEditSiteModal";
+import { AgentEnrollmentControls } from "./AgentEnrollmentControls";
 import { ConfigDiff } from "./ConfigDiff";
 
 interface SiteDetailProps {
+  agentEndpointSet: boolean;
   data: RouterOutputs["site"]["get"];
+  enrollment: RouterOutputs["agent"]["getEnrollment"];
 }
 
-export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
+export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, data, enrollment }) => {
   const router = useRouter();
   const refresh = () => {
     router.refresh();
@@ -100,6 +103,14 @@ export const SiteDetail: FC<SiteDetailProps> = ({ data }) => {
           Deploy
         </Button>
       </PageHeader>
+      <div className="mb-4">
+        <AgentEnrollmentControls
+          agentEndpointSet={agentEndpointSet}
+          enrollment={enrollment}
+          siteId={data.site.id}
+          siteName={data.site.name}
+        />
+      </div>
       <ConfigDiff leftLabel="Deployed" newValue={data.config} oldValue={data.deployedConfig} rightLabel="Generated" />
     </>
   );
