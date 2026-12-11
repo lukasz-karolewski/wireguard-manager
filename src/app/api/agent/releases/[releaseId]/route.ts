@@ -1,5 +1,6 @@
 import { agentError, authenticateAgent } from "~/server/agent/auth";
 import { type ReleaseResponse, releaseResponseSchema } from "~/server/agent/protocol";
+import { isServableRelease } from "~/server/agent/releases";
 import { db } from "~/server/db";
 
 /** `GET /api/agent/releases/:releaseId` — the rendered key-less config of one of the caller's releases. */
@@ -17,14 +18,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ rele
   });
   if (!release) return agentError(404, "release not found");
 
+  // A release stored before configs were rendered key-less is never served. 410 (not 5xx): the agent marks it
+  // failed instead of reconnecting and retrying it forever.
+  if (!isServableRelease(release)) return agentError(410, "release cannot be served to an agent");
   const body = releaseResponseSchema.safeParse({
     config: release.data,
     hash: release.hash,
     interfaceName: release.Site.interfaceName,
     releaseId: release.id,
   } satisfies ReleaseResponse);
-  // e.g. a release stored before configs were rendered key-less: never serve it.
-  if (!body.success) return agentError(500, "release cannot be served to an agent");
+  if (!body.success) return agentError(410, "release cannot be served to an agent");
 
   return Response.json(body.data);
 }

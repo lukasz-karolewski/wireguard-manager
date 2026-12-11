@@ -4,7 +4,9 @@ services:
   wireguard-migrations:
     image: lkarolewski/wg-manager:${WG_MANAGER_TAG:-latest}
     restart: "no"
-    command: ["prisma", "migrate", "deploy", "--config", "prisma.docker.config.mjs"]
+    # Migrations, then the data cleanup that strips private keys from pre-agent releases (idempotent).
+    command:
+      ["sh", "-c", "prisma migrate deploy --config prisma.docker.config.mjs && node prisma/cleanup-legacy-releases.mjs"]
     volumes:
       - ./db:/app/db
     environment:

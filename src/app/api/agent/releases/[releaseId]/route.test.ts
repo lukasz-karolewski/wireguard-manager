@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { errorResponseSchema } from "~/server/agent/protocol";
 import type { FakeAgentWorld } from "~/server/agent/testing/fake-db";
-import { readJsonFixture } from "~/server/agent/testing/fixtures";
+import { readFixture, readJsonFixture } from "~/server/agent/testing/fixtures";
 import {
   agentRequest,
   CABIN_CREDENTIAL,
@@ -46,6 +46,21 @@ describe("GET /api/agent/releases/:releaseId", () => {
   test("returns 404 for another site's release, same as for a missing one", async () => {
     await expectError(await fetchRelease(CABIN_RELEASE_ID, { credential: HUB_CREDENTIAL, ip: HUB_TUNNEL_IP }), 404);
     await expectError(await fetchRelease(9999, { credential: HUB_CREDENTIAL, ip: HUB_TUNNEL_IP }), 404);
+  });
+
+  test("refuses a legacy release holding a private key with a 4xx, so the agent fails it instead of retrying", async () => {
+    world.releases.push({
+      appliedAt: null,
+      data: readFixture("site-config.injected.conf"),
+      hash: "d".repeat(64),
+      id: 45,
+      SiteId: 1,
+      status: "pending",
+    });
+
+    const response = await fetchRelease(45, { credential: HUB_CREDENTIAL, ip: HUB_TUNNEL_IP });
+
+    await expectError(response, 410);
   });
 
   test("returns 400 when the release id is not a positive integer", async () => {

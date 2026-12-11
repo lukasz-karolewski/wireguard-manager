@@ -1,6 +1,7 @@
 import { authenticateAgent } from "~/server/agent/auth";
 import { type AgentStreamEvent, streamClosed, streamOpened, subscribeToSite } from "~/server/agent/events";
 import type { ReleaseEvent } from "~/server/agent/protocol";
+import { findDesiredRelease } from "~/server/agent/releases";
 import { db } from "~/server/db";
 
 export const dynamic = "force-dynamic";
@@ -65,12 +66,8 @@ export async function GET(request: Request) {
       // Subscribed before reading the current release, so a Deploy landing in between is not missed.
       void (async () => {
         await recordConnection(siteId, true);
-        const current = await db.release.findFirst({
-          orderBy: { id: "desc" },
-          select: { hash: true, id: true },
-          where: { SiteId: siteId },
-        });
-        if (current) sendRelease({ hash: current.hash, releaseId: current.id });
+        const desired = await findDesiredRelease(db, siteId);
+        if (desired) sendRelease(desired);
       })().catch((error: unknown) => {
         console.error("agent events: failed to start stream", error);
         stop();

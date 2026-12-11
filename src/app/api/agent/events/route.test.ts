@@ -88,6 +88,31 @@ describe("GET /api/agent/events", () => {
     expect(stream.text()).toBe(": connected\n\n");
   });
 
+  test("never advertises a release that is not a key-less render, so the agent can't loop on it", async () => {
+    const legacy = readFixture("site-config.injected.conf");
+    world.releases.push({ appliedAt: null, data: legacy, hash: "d".repeat(64), id: 45, SiteId: 1, status: "pending" });
+
+    const stream = await connect();
+
+    expect(stream.text()).toBe(": connected\n\n");
+  });
+
+  test("does not advertise superseded releases as the current one", async () => {
+    world.releases.push({
+      appliedAt: null,
+      data: readFixture("site-config.conf"),
+      hash: "d".repeat(64),
+      id: 45,
+      SiteId: 1,
+      status: "superseded",
+    });
+
+    const stream = await connect();
+
+    expect(stream.text()).toContain('"releaseId":42');
+    expect(stream.text()).not.toContain('"releaseId":45');
+  });
+
   test("pushes every Deploy for the site, and none for other sites", async () => {
     const stream = await connect();
     const before = stream.text();

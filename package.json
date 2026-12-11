@@ -68,7 +68,7 @@
   "scripts": {
     "analyze": "ANALYZE=true npm run-script build",
     "build": "next build",
-    "db:deploy": "prisma migrate deploy",
+    "db:deploy": "prisma migrate deploy && node prisma/cleanup-legacy-releases.mjs",
     "debug": "NODE_OPTIONS='--inspect' next",
     "dev": "next dev",
     "lint": "biome check",

@@ -73,7 +73,8 @@ Response: `200`, `Content-Type: text/event-stream`, `Cache-Control: no-cache`. T
 
 1. Immediately on connect, the master sends a comment line `: connected`.
 2. If the site has at least one Release, it then sends the **current desired release** (the site's newest
-   Release) as a `release` event. If the site has no Release yet, no event is sent until the first Deploy.
+   Release that is not `superseded`) as a `release` event. If the site has no Release yet, no event is sent until
+   the first Deploy. A release that is not a key-less render (stored before agents existed) is never sent.
 3. On every Deploy for this site, another `release` event is sent.
 4. A heartbeat comment `: heartbeat` is sent about every **25 s**.
 
@@ -103,6 +104,8 @@ Response `200` (fixture: `release.response.json`):
 
 - `404` if the release does not exist **or belongs to a different site** (indistinguishable on purpose).
 - `400` if `:releaseId` is not a positive integer.
+- `410` if the release can't be served to an agent (it is not a key-less render: stored before agents existed).
+  Like any 4xx other than 401, the agent reports it `failed` and does not retry it.
 - The agent must verify `sha256(config) == hash` and that `hash` equals the hash from the triggering event
   before writing anything; on mismatch it reports `applyResult: "failed"`.
 
