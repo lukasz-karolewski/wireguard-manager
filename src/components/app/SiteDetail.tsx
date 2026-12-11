@@ -12,8 +12,9 @@ import { Badge } from "../ui/badge";
 import { Button, buttonVariants } from "../ui/button";
 import PageHeader from "../ui/page-header";
 import { AddEditSiteModal, mapSiteForEdit } from "./AddEditSiteModal";
-import { AgentEnrollmentControls } from "./AgentEnrollmentControls";
+import { AgentCredentialActions } from "./AgentEnrollmentControls";
 import { AgentPeerTable } from "./AgentPeerTable";
+import { AgentSetupCard } from "./AgentSetupCard";
 import { AgentStatusCard } from "./AgentStatusCard";
 import { ConfigDiff } from "./ConfigDiff";
 import { ReleaseList } from "./ReleaseList";
@@ -44,6 +45,10 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
       router.refresh();
     },
   });
+  const enrolled = enrollment !== null && enrollment.revokedAt === null;
+  // Until an enrolled agent has reported once, the page shows setup steps instead of its status.
+  const reportedStatus = enrolled && liveAgentStatus?.lastSeenAt ? liveAgentStatus : null;
+
   const refresh = () => {
     router.refresh();
   };
@@ -127,22 +132,34 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
           Deploy
         </Button>
       </PageHeader>
-      <div className="mb-4">
-        <AgentEnrollmentControls
-          agentEndpointSet={agentEndpointSet}
-          enrollment={enrollment}
-          siteId={data.site.id}
-          siteName={data.site.name}
-        />
-      </div>
       <div className="mb-8 flex flex-col gap-4">
-        <AgentStatusCard
-          onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
-            setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
-          }}
-          status={liveAgentStatus}
-        />
-        {liveAgentStatus ? <AgentPeerTable peers={liveAgentStatus.peers} /> : null}
+        {reportedStatus ? (
+          <>
+            <AgentStatusCard
+              actions={
+                <AgentCredentialActions
+                  agentEndpointSet={agentEndpointSet}
+                  showReEnroll={true}
+                  siteId={data.site.id}
+                  siteName={data.site.name}
+                />
+              }
+              onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
+                setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
+              }}
+              status={reportedStatus}
+            />
+            <AgentPeerTable peers={reportedStatus.peers} />
+          </>
+        ) : (
+          <AgentSetupCard
+            agentEndpointSet={agentEndpointSet}
+            enrolled={enrolled}
+            interfaceName={data.site.interfaceName}
+            siteId={data.site.id}
+            siteName={data.site.name}
+          />
+        )}
       </div>
       <ConfigDiff leftLabel="Deployed" newValue={data.config} oldValue={data.deployedConfig} rightLabel="Generated" />
       <section className="mt-8">
