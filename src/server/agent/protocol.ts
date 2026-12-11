@@ -6,6 +6,10 @@
  */
 import { z } from "zod";
 
+import { interfaceNameSchema } from "~/server/utils/validators";
+
+export { interfaceNameSchema };
+
 export const AGENT_API_PATHS = {
   events: "/api/agent/events",
   release: "/api/agent/releases/:releaseId",
@@ -22,8 +26,6 @@ export const keylessConfigSchema = z
   .string()
   .min(1)
   .refine((config) => !/^\s*PrivateKey\s*=/im.test(config), { message: "config must not contain a PrivateKey" });
-
-export const interfaceNameSchema = z.string().regex(/^[a-zA-Z0-9_=+.-]{1,15}$/);
 
 /** `data` of an SSE `event: release` — the site's current desired release. */
 export const releaseEventSchema = z.object({

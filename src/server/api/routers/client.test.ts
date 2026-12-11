@@ -9,7 +9,6 @@ vi.mock("~/auth", () => ({ auth: {} }));
 vi.mock("~/server/db", () => ({ db: {} }));
 vi.mock("~/server/utils/execShellCommand", () => ({
   runCommand: vi.fn(),
-  shellQuote: vi.fn(),
   wgGenkey: vi.fn(),
   wgPubkey: vi.fn(),
 }));

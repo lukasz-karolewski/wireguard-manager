@@ -1,6 +1,10 @@
 export enum ActionType {
   CREATE = "create",
   DELETE = "delete",
+  DEPLOY = "deploy",
+  ENROLL = "enroll",
+  REVOKE = "revoke",
+  ROTATE_CREDENTIAL = "rotate_credential",
   UPDATE = "update",
 }
 

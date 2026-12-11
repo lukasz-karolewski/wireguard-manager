@@ -28,7 +28,7 @@ const SiteConfigVersionsPage: FC<SiteDetailPageProps> = async ({ params }) => {
         title="Versions"
       />
       {versions.length === 0 && (
-        <EmptyState description="A version is saved each time this site's config is written." title="No versions yet" />
+        <EmptyState description="A version is saved each time this site is deployed." title="No versions yet" />
       )}
 
       {first && (

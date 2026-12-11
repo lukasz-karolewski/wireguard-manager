@@ -98,11 +98,6 @@ export function runCommand(file: string, args: readonly string[] = [], options: 
   });
 }
 
-/** Quotes a value for safe inclusion in a POSIX shell command line (e.g. a remote ssh command). */
-export function shellQuote(value: string) {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
 export function wgGenkey() {
   return runCommand("wg", ["genkey"]);
 }

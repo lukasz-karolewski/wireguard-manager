@@ -17,9 +17,7 @@ services:
       wireguard-migrations:
         condition: service_completed_successfully
     volumes:
-      - /etc/wireguard:/etc/wireguard
       - ./db:/app/db
-      - ~/.ssh:/home/node/.ssh:ro
     ports:
       - "8888:3000"
     environment:
@@ -28,3 +26,4 @@ services:
       - AUTH_URL=${AUTH_URL} # update to external url, for example http://localhost:3000
       - GOOGLE_ID=${GOOGLE_ID}
       - GOOGLE_SECRET=${GOOGLE_SECRET}
+      - AGENT_SOURCE_IP_CHECK=${AGENT_SOURCE_IP_CHECK:-on} # off if agents connect via loopback or through NAT (docs/agent-protocol.md)

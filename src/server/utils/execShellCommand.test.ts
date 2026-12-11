@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
-import { runCommand, ShellCommandError, shellQuote, wgGenkey, wgPubkey } from "./execShellCommand";
+import { runCommand, ShellCommandError, wgGenkey, wgPubkey } from "./execShellCommand";
 
 function hasWg() {
   try {
@@ -86,31 +86,6 @@ describe("runCommand", () => {
         process.off("unhandledRejection", onUnhandled);
       }
     });
-  });
-});
-
-describe("shellQuote", () => {
-  test.each([
-    "plain",
-    "with space",
-    "it's",
-    "'''",
-    "$(id)",
-    "`id`",
-    'say "hi"',
-    "a;b|c&d",
-    "back\\slash",
-    "line1\nline2",
-    "*?[glob]",
-    "",
-  ])("round-trips %j through sh", async (value) => {
-    // printf %s preserves the value exactly; runCommand trims, so compare against the trimmed value
-    const out = await runCommand("sh", ["-c", `printf %s ${shellQuote(value)}`]);
-    expect(out).toBe(value.trim());
-  });
-
-  test("single quotes are escaped", () => {
-    expect(shellQuote("a'b")).toBe(`'a'\\''b'`);
   });
 });
 
