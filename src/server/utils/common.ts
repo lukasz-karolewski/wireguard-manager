@@ -57,10 +57,6 @@ export function generateWgServerConfig(
 ): string {
   const wg_network = settings.find((s) => s.name === "wg_network")!.value;
 
-  if (!site.privateKey) {
-    return "There's no private key for this site.";
-  }
-
   const config: string[] = [];
 
   config.push(
@@ -75,7 +71,6 @@ export function generateWgServerConfig(
   const interfaceSection = [
     `
     [Interface]
-    PrivateKey = ${site.privateKey}
     Address = ${assignSiteCIRD(wg_network, site.id)}
     ListenPort = ${site.listenPort.toString()}
     `,
@@ -129,7 +124,9 @@ export function generateWgServerConfig(
     .split("\n")
     .map((line) => line.trim())
     .join("\n")
-    .trim();
+    .replaceAll(/\n{3,}/g, "\n\n")
+    .trim()
+    .concat("\n");
 }
 
 function assignClientCIDR(wg_network: string, site_id: number, client_id: number) {
