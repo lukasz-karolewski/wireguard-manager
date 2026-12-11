@@ -125,8 +125,15 @@ specific version, set `WG_AGENT_VERSION=agent-v1.2.3` (pass it through `sudo`, e
 
 ## Agent releases
 
-Agent binaries are published as GitHub releases by `.github/workflows/agent.yaml` when a tag matching
-`agent-v*` (e.g. `agent-v0.1.0`) is pushed. Each release carries `wg-agent-linux-amd64`,
+Agent binaries are published as GitHub releases by `.github/workflows/agent.yaml`:
+
+- **Automatically**, for every push to `master` that changes anything under `agent/`. The workflow bumps the
+  patch version of the newest `agent-v*` tag (e.g. `agent-v0.1.2` → `agent-v0.1.3`), tags that commit and
+  publishes the release in the same run. Pushes that don't touch `agent/` publish nothing.
+- **By hand**, by pushing a tag matching `agent-v*` (e.g. `agent-v0.2.0` for a minor or major bump); the next
+  automatic release continues from it.
+
+Each release carries `wg-agent-linux-amd64`,
 `wg-agent-linux-arm64`, `wg-agent-linux-arm` (GOARM=6, for 32-bit ARM), `wg-agent.service`, `install.sh` and `SHA256SUMS` (covering the binaries and the unit;
 the installer verifies them). The binary reports the tag as its version (`wg-agent version` →
 `agent-v0.1.0`), which is also the value `WG_AGENT_VERSION` accepts.
