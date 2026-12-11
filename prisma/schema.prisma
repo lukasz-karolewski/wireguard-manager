@@ -187,6 +187,8 @@ model Release {
   // pending | applied | failed | rolled_back
   status      String    @default("pending")
   appliedAt   DateTime?
+  // stderr / reason the agent reported when this release failed or was rolled back
+  error       String?
   Agent       Agent[]
 
   @@index([hash])

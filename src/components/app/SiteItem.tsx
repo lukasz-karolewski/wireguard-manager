@@ -16,7 +16,7 @@ export const SiteItem: FC<SiteConfigProps> = ({ site }) => {
     site.needsUpdate === undefined
       ? { label: "Status unknown", tone: "neutral" }
       : site.needsUpdate
-        ? { label: "Pending deploy", tone: "warning" }
+        ? { label: "Config changed since last release", tone: "warning" }
         : { label: "Deployed", tone: "success" };
 
   return (
@@ -27,6 +27,7 @@ export const SiteItem: FC<SiteConfigProps> = ({ site }) => {
         <div className="mb-3 flex min-w-0 items-center gap-2">
           <h3 className="truncate">{site.name}</h3>
           {site.isDefault && <Badge variant="accent">Default</Badge>}
+          {site.needsUpdate && <Badge variant="warning">Needs redeploy</Badge>}
         </div>
 
         <dl className="mb-4 grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 text-label">

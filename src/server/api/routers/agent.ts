@@ -4,13 +4,14 @@ import { z } from "zod";
 
 import type { Settings } from "~/generated/prisma/client";
 import { generateCredential, hashCredential } from "~/server/agent/credential";
-import { encodeBootstrapBundle } from "~/server/agent/protocol";
+import { encodeBootstrapBundle, peerStatusSchema } from "~/server/agent/protocol";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { generateWgServerConfig } from "~/server/utils/common";
 import { ActionType } from "~/server/utils/types";
 import { wgKeySchema } from "~/server/utils/validators";
 
 const siteInput = z.object({ siteId: z.number().int() });
+const RELEASE_LIST_LIMIT = 20;
 
 export const agentRouter = createTRPCRouter({
   /**
@@ -77,6 +78,86 @@ export const agentRouter = createTRPCRouter({
       where: { siteId: input.siteId },
     });
     return agent ? { enrolledAt: agent.enrolledAt, revokedAt: agent.revokedAt } : null;
+  }),
+
+  /**
+   * A site's most recent releases, newest first, with the outcome its agent reported for each (and the error
+   * when it failed or rolled back). Leaves out the rendered config.
+   */
+  getReleases: protectedProcedure.input(siteInput).query(async ({ ctx, input }) => {
+    const releases = await ctx.db.release.findMany({
+      orderBy: { createdAt: "desc" },
+      select: {
+        appliedAt: true,
+        createdAt: true,
+        createdBy: { select: { name: true } },
+        error: true,
+        hash: true,
+        id: true,
+        status: true,
+      },
+      take: RELEASE_LIST_LIMIT,
+      where: { SiteId: input.siteId },
+    });
+    return releases.map(({ createdBy, ...release }) => ({ ...release, createdBy: createdBy.name }));
+  }),
+
+  /**
+   * What a site's agent last reported: liveness, version, last apply outcome, drift and per-peer handshake/
+   * transfer stats (peers named after the site or client owning the key). Null if it never enrolled.
+   * Never exposes the credential hash.
+   */
+  getStatus: protectedProcedure.input(siteInput).query(async ({ ctx, input }) => {
+    const agent = await ctx.db.agent.findUnique({
+      select: {
+        appliedReleaseId: true,
+        connected: true,
+        driftDetected: true,
+        enrolledAt: true,
+        lastApplyAt: true,
+        lastApplyError: true,
+        lastApplyStatus: true,
+        lastSeenAt: true,
+        peerStatus: true,
+        revokedAt: true,
+        version: true,
+      },
+      where: { siteId: input.siteId },
+    });
+    if (!agent) return null;
+
+    const reported = peerStatusSchema.array().safeParse(agent.peerStatus);
+    const reportedPeers = reported.success ? reported.data : [];
+    const keys = reportedPeers.map((peer) => peer.publicKey);
+    const [sites, clients] = keys.length
+      ? await Promise.all([
+          ctx.db.site.findMany({ select: { name: true, publicKey: true }, where: { publicKey: { in: keys } } }),
+          ctx.db.client.findMany({ select: { name: true, publicKey: true }, where: { publicKey: { in: keys } } }),
+        ])
+      : [[], []];
+    const nameByKey = new Map([...clients, ...sites].map(({ name, publicKey }) => [publicKey, name]));
+
+    return {
+      appliedReleaseId: agent.appliedReleaseId,
+      drift: agent.driftDetected,
+      enrolledAt: agent.enrolledAt,
+      lastApply: agent.lastApplyStatus
+        ? { at: agent.lastApplyAt, error: agent.lastApplyError, status: agent.lastApplyStatus }
+        : null,
+      lastSeenAt: agent.lastSeenAt,
+      online: agent.connected && agent.revokedAt === null,
+      peers: reportedPeers.map((peer) => ({
+        endpoint: peer.endpoint,
+        // Unix seconds; 0 means the peer never completed a handshake.
+        latestHandshake: peer.latestHandshake ? new Date(peer.latestHandshake * 1000) : null,
+        name: nameByKey.get(peer.publicKey) ?? null,
+        publicKey: peer.publicKey,
+        rxBytes: peer.rxBytes,
+        txBytes: peer.txBytes,
+      })),
+      revokedAt: agent.revokedAt,
+      version: agent.version,
+    };
   }),
 
   /** Cuts a site's agent off: its credential stops authenticating until the site is re-enrolled or rotated. */

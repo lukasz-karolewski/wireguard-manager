@@ -274,3 +274,177 @@ describe("agent.getEnrollment", () => {
     expect(enrollment).toEqual({ enrolledAt, revokedAt: null });
   });
 });
+
+describe("getStatus", () => {
+  const CABIN_KEY = "CabinPubKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  const LAPTOP_KEY = "LaptopPubKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  const UNKNOWN_KEY = "UnknownPubKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  const lastSeenAt = new Date("2026-12-11T11:59:00Z");
+
+  const reportedAgent = {
+    appliedHash: "a".repeat(64),
+    appliedReleaseId: 41,
+    connected: true,
+    credentialHash: hashCredential("wga_secret"),
+    driftDetected: true,
+    enrolledAt: new Date("2026-12-01T00:00:00Z"),
+    id: 1,
+    lastApplyAt: new Date("2026-12-11T11:00:00Z"),
+    lastApplyError: "wg-quick: line 7: bad endpoint",
+    lastApplyStatus: "rolled_back",
+    lastSeenAt,
+    peerStatus: [
+      {
+        endpoint: "203.0.113.7:51820",
+        latestHandshake: 1_765_454_340,
+        publicKey: CABIN_KEY,
+        rxBytes: 2048,
+        txBytes: 1024,
+      },
+      { endpoint: null, latestHandshake: 0, publicKey: LAPTOP_KEY, rxBytes: 0, txBytes: 0 },
+      { endpoint: null, latestHandshake: 0, publicKey: UNKNOWN_KEY, rxBytes: 0, txBytes: 0 },
+    ],
+    revokedAt: null,
+    rollbackTimeoutSeconds: 90,
+    siteId: 1,
+    version: "0.1.0",
+  };
+
+  function statusDb(agent: null | Record<string, unknown>) {
+    const db = createDb();
+    // Mirror Prisma `select`: only hand back the fields the query asked for.
+    db.agent.findUnique = vi.fn((args: { select?: Record<string, boolean> }) => {
+      if (!agent) return Promise.resolve(null);
+      if (!args.select) return Promise.resolve(agent);
+      return Promise.resolve(Object.fromEntries(Object.keys(args.select).map((key) => [key, agent[key]])));
+    });
+    return Object.assign(db, {
+      client: { findMany: vi.fn().mockResolvedValue([{ name: "Laptop", publicKey: LAPTOP_KEY }]) },
+      site: { ...db.site, findMany: vi.fn().mockResolvedValue([{ name: "Cabin", publicKey: CABIN_KEY }]) },
+    });
+  }
+
+  test("is null for a site whose agent never enrolled", async () => {
+    const caller = createCaller(statusDb(null));
+
+    await expect(caller.getStatus({ siteId: 1 })).resolves.toBeNull();
+  });
+
+  test("reports liveness, version, last apply outcome and drift without the credential hash", async () => {
+    const caller = createCaller(statusDb(reportedAgent));
+
+    const status = await caller.getStatus({ siteId: 1 });
+
+    expect(status).toMatchObject({
+      appliedReleaseId: 41,
+      drift: true,
+      enrolledAt: new Date("2026-12-01T00:00:00Z"),
+      lastApply: {
+        at: new Date("2026-12-11T11:00:00Z"),
+        error: "wg-quick: line 7: bad endpoint",
+        status: "rolled_back",
+      },
+      lastSeenAt,
+      online: true,
+      revokedAt: null,
+      version: "0.1.0",
+    });
+    expect(JSON.stringify(status)).not.toContain("credentialHash");
+    expect(JSON.stringify(status)).not.toContain(reportedAgent.credentialHash);
+  });
+
+  test("names each reported peer after the site or client owning its key", async () => {
+    const caller = createCaller(statusDb(reportedAgent));
+
+    const status = await caller.getStatus({ siteId: 1 });
+
+    expect(status?.peers).toEqual([
+      {
+        endpoint: "203.0.113.7:51820",
+        latestHandshake: new Date("2025-12-11T11:59:00Z"),
+        name: "Cabin",
+        publicKey: CABIN_KEY,
+        rxBytes: 2048,
+        txBytes: 1024,
+      },
+      { endpoint: null, latestHandshake: null, name: "Laptop", publicKey: LAPTOP_KEY, rxBytes: 0, txBytes: 0 },
+      { endpoint: null, latestHandshake: null, name: null, publicKey: UNKNOWN_KEY, rxBytes: 0, txBytes: 0 },
+    ]);
+  });
+
+  test("has no apply outcome or peers before the agent first reports", async () => {
+    const caller = createCaller(
+      statusDb({ ...reportedAgent, connected: false, lastApplyStatus: null, lastSeenAt: null, peerStatus: null }),
+    );
+
+    await expect(caller.getStatus({ siteId: 1 })).resolves.toMatchObject({
+      lastApply: null,
+      lastSeenAt: null,
+      online: false,
+      peers: [],
+    });
+  });
+
+  test("an online flag is never reported for a revoked agent", async () => {
+    const caller = createCaller(statusDb({ ...reportedAgent, revokedAt: new Date("2026-12-10T00:00:00Z") }));
+
+    await expect(caller.getStatus({ siteId: 1 })).resolves.toMatchObject({ online: false });
+  });
+});
+
+describe("getReleases", () => {
+  const releases = [
+    {
+      appliedAt: null,
+      createdAt: new Date("2026-12-11T11:00:00Z"),
+      createdBy: { name: "Alice" },
+      error: "wg-quick: line 7: bad endpoint",
+      hash: "b".repeat(64),
+      id: 42,
+      status: "rolled_back",
+    },
+    {
+      appliedAt: new Date("2026-12-10T10:01:00Z"),
+      createdAt: new Date("2026-12-10T10:00:00Z"),
+      createdBy: { name: "Bob" },
+      error: null,
+      hash: "a".repeat(64),
+      id: 41,
+      status: "applied",
+    },
+  ];
+
+  function releasesDb() {
+    const db = createDb();
+    return Object.assign(db, { release: { findMany: vi.fn().mockResolvedValue(releases) } });
+  }
+
+  test("lists a site's releases newest first with their apply outcome and who created them", async () => {
+    const db = releasesDb();
+    const caller = createCaller(db);
+
+    await expect(caller.getReleases({ siteId: 1 })).resolves.toEqual([
+      {
+        appliedAt: null,
+        createdAt: new Date("2026-12-11T11:00:00Z"),
+        createdBy: "Alice",
+        error: "wg-quick: line 7: bad endpoint",
+        hash: "b".repeat(64),
+        id: 42,
+        status: "rolled_back",
+      },
+      {
+        appliedAt: new Date("2026-12-10T10:01:00Z"),
+        createdAt: new Date("2026-12-10T10:00:00Z"),
+        createdBy: "Bob",
+        error: null,
+        hash: "a".repeat(64),
+        id: 41,
+        status: "applied",
+      },
+    ]);
+    expect(db.release.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { createdAt: "desc" }, take: 20, where: { SiteId: 1 } }),
+    );
+  });
+});

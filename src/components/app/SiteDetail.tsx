@@ -13,15 +13,20 @@ import { Button, buttonVariants } from "../ui/button";
 import PageHeader from "../ui/page-header";
 import { AddEditSiteModal, mapSiteForEdit } from "./AddEditSiteModal";
 import { AgentEnrollmentControls } from "./AgentEnrollmentControls";
+import { AgentPeerTable } from "./AgentPeerTable";
+import { AgentStatusCard } from "./AgentStatusCard";
 import { ConfigDiff } from "./ConfigDiff";
+import { ReleaseList } from "./ReleaseList";
 
 interface SiteDetailProps {
   agentEndpointSet: boolean;
+  agentStatus: RouterOutputs["agent"]["getStatus"];
   data: RouterOutputs["site"]["get"];
   enrollment: RouterOutputs["agent"]["getEnrollment"];
+  releases: RouterOutputs["agent"]["getReleases"];
 }
 
-export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, data, enrollment }) => {
+export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus, data, enrollment, releases }) => {
   const router = useRouter();
   const refresh = () => {
     router.refresh();
@@ -52,7 +57,7 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, data, enroll
             <span className="font-mono text-label">{data.site.endpointAddress}</span>
             {data.site.isDefault && <Badge variant="accent">Default</Badge>}
             {data.site.configChanged ? (
-              <Badge variant="warning">Pending changes</Badge>
+              <Badge variant="warning">Needs redeploy</Badge>
             ) : (
               <Badge variant="success">Up to date</Badge>
             )}
@@ -111,7 +116,15 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, data, enroll
           siteName={data.site.name}
         />
       </div>
+      <div className="mb-8 flex flex-col gap-4">
+        <AgentStatusCard status={agentStatus} />
+        {agentStatus ? <AgentPeerTable peers={agentStatus.peers} /> : null}
+      </div>
       <ConfigDiff leftLabel="Deployed" newValue={data.config} oldValue={data.deployedConfig} rightLabel="Generated" />
+      <section className="mt-8">
+        <h2 className="mb-3">Releases</h2>
+        <ReleaseList releases={releases} />
+      </section>
     </>
   );
 };

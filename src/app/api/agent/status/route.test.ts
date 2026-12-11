@@ -76,15 +76,23 @@ describe("POST /api/agent/status", () => {
       lastApplyError: report.error,
       lastApplyStatus: "failed",
     });
-    expect(releaseById(HUB_RELEASE_ID)).toMatchObject({ appliedAt: null, status: "failed" });
+    expect(releaseById(HUB_RELEASE_ID)).toMatchObject({ appliedAt: null, error: report.error, status: "failed" });
     expect(releaseById(HUB_PREVIOUS_RELEASE_ID)).toMatchObject({ status: "applied" });
   });
 
-  test("a rolled-back report marks the attempted release rolled_back", async () => {
-    expect((await postStatus(status("rolled-back"))).status).toBe(204);
+  test("a rolled-back report marks the attempted release rolled_back and keeps the error", async () => {
+    const report = status("rolled-back");
+    expect((await postStatus(report)).status).toBe(204);
 
     expect(hubAgent()).toMatchObject({ appliedReleaseId: HUB_PREVIOUS_RELEASE_ID, lastApplyStatus: "rolled_back" });
-    expect(releaseById(HUB_RELEASE_ID)).toMatchObject({ appliedAt: null, status: "rolled_back" });
+    expect(releaseById(HUB_RELEASE_ID)).toMatchObject({ appliedAt: null, error: report.error, status: "rolled_back" });
+  });
+
+  test("a release that applies after failing drops its earlier error", async () => {
+    await postStatus(status("failed"));
+    expect((await postStatus(status("applied"))).status).toBe(204);
+
+    expect(releaseById(HUB_RELEASE_ID)).toMatchObject({ appliedAt: NOW, error: null, status: "applied" });
   });
 
   test("a never-applied report records drift and heartbeat without touching releases", async () => {

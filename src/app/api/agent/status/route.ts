@@ -29,7 +29,11 @@ export async function POST(request: Request) {
     const releaseChanged = !!report.applyResult && !!attempted && attempted.status !== report.applyResult;
     if (releaseChanged) {
       await tx.release.update({
-        data: { appliedAt: report.applyResult === "applied" ? now : undefined, status: report.applyResult! },
+        data: {
+          appliedAt: report.applyResult === "applied" ? now : undefined,
+          error: report.applyResult === "applied" ? null : (report.error ?? null),
+          status: report.applyResult!,
+        },
         where: { id: attempted.id },
       });
     }
