@@ -405,11 +405,15 @@ func (a *Agent) reportStatus(ctx context.Context) {
 }
 
 // drift compares the on-disk config (key stripped) with the applied hash.
-// It never modifies anything.
+// Before any release was applied there is nothing to drift from, so it is
+// false. It never modifies anything.
 func (a *Agent) drift() bool {
+	if a.state.AppliedHash == nil {
+		return false
+	}
 	onDisk, err := a.sys.ReadFile(a.confPath())
-	drift := err != nil || a.state.AppliedHash == nil || wgconf.DiskHash(onDisk) != *a.state.AppliedHash
-	if drift && a.state.AppliedHash != nil {
+	drift := err != nil || wgconf.DiskHash(onDisk) != *a.state.AppliedHash
+	if drift {
 		a.log.Warn("drift: on-disk config differs from the applied release; not overwriting", "path", a.confPath())
 	}
 	return drift

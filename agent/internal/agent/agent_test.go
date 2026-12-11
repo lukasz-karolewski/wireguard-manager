@@ -21,8 +21,9 @@ func TestFreshAgentReportsThenAppliesDesiredReleaseWithInjectedKey(t *testing.T)
 	startAgent(t, m, sys, envOptions{})
 
 	first := m.WaitStatus(func(protocol.Status) bool { return true })
-	if first.AppliedReleaseID != nil || first.ApplyResult != nil || !first.Drift || first.AgentVersion != "0.1.0" {
-		t.Fatalf("first status should be never-applied with drift, got %+v", first)
+	// Nothing applied yet: the pre-existing config is not drift (there is no release to drift from).
+	if first.AppliedReleaseID != nil || first.ApplyResult != nil || first.Drift || first.AgentVersion != "0.1.0" {
+		t.Fatalf("first status should be never-applied without drift, got %+v", first)
 	}
 
 	s := m.WaitStatus(appliedRelease(42))

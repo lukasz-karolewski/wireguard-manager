@@ -4,6 +4,6 @@
   "appliedReleaseId": null,
   "applyResult": null,
   "attemptedReleaseId": null,
-  "drift": true,
+  "drift": false,
   "peers": []
 }

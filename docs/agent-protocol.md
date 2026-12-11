@@ -168,7 +168,8 @@ To hash an on-disk config, the agent removes the line immediately following `[In
 `PrivateKey` (i.e. reverses the injection), then hashes the remaining bytes as above. Hashing
 `site-config.injected.conf` this way yields `site-config.sha256`.
 
-`drift = (hash of on-disk config) != appliedHash`. A missing or unreadable file counts as drift. Drift is
+`drift = (hash of on-disk config) != appliedHash`. A missing or unreadable file counts as drift. Before any
+release has been applied (`appliedHash` is `null`) there is nothing to drift from: `drift` is `false`. Drift is
 reported, never auto-corrected.
 
 ## Bootstrap bundle

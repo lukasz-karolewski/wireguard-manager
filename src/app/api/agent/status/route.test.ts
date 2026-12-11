@@ -95,13 +95,14 @@ describe("POST /api/agent/status", () => {
     expect(releaseById(HUB_RELEASE_ID)).toMatchObject({ appliedAt: NOW, error: null, status: "applied" });
   });
 
-  test("a never-applied report records drift and heartbeat without touching releases", async () => {
+  test("a never-applied report records no drift and a heartbeat without touching releases", async () => {
+    hubAgent().driftDetected = true;
     expect((await postStatus(status("never-applied"))).status).toBe(204);
 
     expect(hubAgent()).toMatchObject({
       appliedHash: null,
       appliedReleaseId: null,
-      driftDetected: true,
+      driftDetected: false,
       lastApplyAt: null,
       lastApplyStatus: null,
       lastSeenAt: NOW,
