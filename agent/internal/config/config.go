@@ -26,7 +26,7 @@ const (
 	WireGuardDir                  = "/etc/wireguard"
 )
 
-var interfaceNameRE = regexp.MustCompile(`^[a-zA-Z0-9_=+.-]{1,15}$`)
+var interfaceNameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.=+-]{0,14}$`)
 
 // Config is the agent configuration. Dir and Credential are not part of
 // agent.json; the credential lives in its own file.

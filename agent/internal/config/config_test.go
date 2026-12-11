@@ -43,6 +43,7 @@ func TestLoadRejectsInvalidConfig(t *testing.T) {
 		"missing endpoint":   {`{}`, "wga_abc"},
 		"non-http endpoint":  {`{"agentEndpoint":"ftp://x"}`, "wga_abc"},
 		"bad interface name": {`{"agentEndpoint":"http://x:8888","interfaceName":"wg0; rm -rf /"}`, "wga_abc"},
+		"leading dash iface": {`{"agentEndpoint":"http://x:8888","interfaceName":"-wg0"}`, "wga_abc"},
 		"negative timeout":   {`{"agentEndpoint":"http://x:8888","rollbackTimeoutSeconds":-1}`, "wga_abc"},
 		"empty credential":   {`{"agentEndpoint":"http://x:8888"}`, "  \n"},
 	}
