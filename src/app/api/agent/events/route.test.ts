@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { announceRelease, closeSiteStreams } from "~/server/agent/events";
+import { announceRelease, closeSiteStreams, HEARTBEAT_INTERVAL_MS } from "~/server/agent/events";
 import { errorResponseSchema, releaseEventSchema } from "~/server/agent/protocol";
 import type { FakeAgentWorld } from "~/server/agent/testing/fake-db";
 import { readFixture, readJsonFixture } from "~/server/agent/testing/fixtures";
@@ -11,7 +11,7 @@ import {
   HUB_TUNNEL_IP,
   seedAgentWorld,
 } from "~/server/agent/testing/seed";
-import { GET, HEARTBEAT_INTERVAL_MS } from "./route";
+import { GET } from "./route";
 
 const agentEnv = vi.hoisted(() => ({ AGENT_SOURCE_IP_CHECK: "on" as "on" | "off" }));
 vi.mock("~/env", () => ({ env: agentEnv }));

@@ -1,14 +1,17 @@
 import { authenticateAgent } from "~/server/agent/auth";
-import { type AgentStreamEvent, streamClosed, streamOpened, subscribeToSite } from "~/server/agent/events";
+import {
+  type AgentStreamEvent,
+  HEARTBEAT_INTERVAL_MS,
+  streamClosed,
+  streamOpened,
+  subscribeToSite,
+} from "~/server/agent/events";
 import type { ReleaseEvent } from "~/server/agent/protocol";
 import { findDesiredRelease } from "~/server/agent/releases";
 import { db } from "~/server/db";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-
-/** Comment line sent about every 25 s so the agent can tell a live stream from a dead one. */
-export const HEARTBEAT_INTERVAL_MS = 25_000;
 
 const encoder = new TextEncoder();
 // Explicit key list so the wire order matches `protocol/fixtures/event.release.json`.

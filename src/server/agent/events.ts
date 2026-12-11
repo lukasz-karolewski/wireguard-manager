@@ -5,6 +5,9 @@ import type { ReleaseEvent } from "./protocol";
  * In-process fan-out from mutations (Deploy, revoke, rotate) to the site agents' open SSE streams
  * (`GET /api/agent/events`). No external broker: the master is a single Node process.
  */
+/** Comment line sent on every open stream about every 25 s so the agent can tell a live stream from a dead one. */
+export const HEARTBEAT_INTERVAL_MS = 25_000;
+
 export type AgentStreamEvent = { release: ReleaseEvent; type: "release" } | { type: "close" };
 export type AgentStreamListener = (event: AgentStreamEvent) => void;
 
