@@ -20,8 +20,25 @@ Setup has 2 main steps:
 1. deploy and configure wireguard-manager on local server using docker compose
 2. configure routing (enable packet forwarding, adjust firewall, add static routes on router)
 
-Configs reach each site (including the hub) through a small agent running on the site, which connects to
-wireguard-manager through the WireGuard tunnel. See `docs/adr/0001-agent-based-config-distribution.md`.
+### Config distribution (agents)
+
+Configs reach each site, including the hub, through a small **agent** (`wg-agent`, a static Go binary run by
+systemd as root) installed on that site. The agent connects out to wireguard-manager **through the WireGuard
+tunnel**, so sites need no inbound ports, no SSH access, and no sudoers rules.
+
+- Changes are applied only when you **Deploy** a site. Each Deploy creates a release (the desired config) that
+  is pushed to the site's agent over a live connection.
+- The agent writes the config (keeping a `.bak`) and applies it: `wg syncconf` when only peers changed, a
+  restart of `wg-quick@<iface>` when the `[Interface]` section changed.
+- If the agent cannot reconnect within ~90s after applying, it restores the previous config and reports the
+  release as rolled back. A config bad enough to survive this needs console access to fix.
+- The site UI shows each release's status (pending / applied / failed / rolled back), the agent's version,
+  peer status, and **drift** (the on-disk config was edited outside wireguard-manager). Drift is reported,
+  never overwritten automatically.
+
+Background: [ADR 0001](docs/adr/0001-agent-based-config-distribution.md). Wire protocol:
+[`docs/agent-protocol.md`](docs/agent-protocol.md). Migrating existing SSH-managed sites:
+`docs/agent-migration.md` (coming with the agent release).
 
 ### Step 1 - deploy and configure wireguard-manager
 
@@ -33,6 +50,24 @@ Only `docker-compose.yaml` (plus an `.env` with `AUTH_SECRET`, `AUTH_URL`, `GOOG
 
 Every green CI run on `master` publishes `lkarolewski/wg-manager:latest` and `:vYY.MM.DD.<sha>`. To pin a version, set `WG_MANAGER_TAG=v26.12.11.abc1234` in `.env`.
 
+#### Set the Agent endpoint
+
+In **Settings**, set **Agent endpoint** to the URL agents use to reach wireguard-manager through the tunnel:
+the hub's tunnel address plus the published port, e.g. `http://10.13.1.1:8888`. It is plain HTTP on purpose:
+WireGuard already encrypts the traffic. Do not expose this port outside the tunnel/LAN.
+
+#### Enroll a site's agent
+
+1. On the site, run the installer from the GitHub release. It installs `wg-agent` and its systemd unit,
+   generates a key pair (`--adopt` reuses the `PrivateKey` from an existing `wg0.conf`; `--fresh-key` forces a
+   new one), and prints the public key.
+2. In the site's **Enroll agent** dialog, paste the public key. wireguard-manager issues an agent credential and
+   shows a one-line bootstrap bundle.
+3. On the site, run `wg-agent enroll <bundle>`. The tunnel comes up, the agent connects, and the site's
+   current release is applied.
+
+The credential can be rotated or revoked from the UI; a revoked agent must be re-enrolled.
+
 ### Step 2 - configure routing
 
 ## Security model
@@ -40,13 +75,23 @@ Every green CI run on `master` publishes `lkarolewski/wg-manager:latest` and `:v
 wireguard-manager has no roles: **every signed-in user has full administrative control**, and that extends to
 the hosts it manages.
 
-- A site's `PostUp` / `PostDown` values are written into the generated config and executed as root by
-  `wg-quick` (via the site's agent, which runs as root) on that host. Anyone who can sign in can therefore
-  run arbitrary commands as root on every WireGuard host, local or remote. This is intentional (it is how
-  WireGuard hooks work), so only grant sign-in access to people you would trust with root on those hosts.
-- Client private keys, and site private keys for sites not yet managed by an agent, are stored in the
+- **PostUp / PostDown run as root on sites.** These values are written into the generated config and executed
+  by `wg-quick` via the site's agent, which runs as root. Anyone who can sign in can therefore run arbitrary
+  commands as root on every enrolled site, including the hub. This is intentional (it is how WireGuard hooks
+  work), so only grant sign-in access to people you would trust with root on those hosts.
+- **No host access from the container.** The container holds no SSH keys and does not mount `/etc/wireguard`
+  or `~/.ssh`; compromising the app does not directly grant a shell on any host.
+- **Site private keys stay on the site.** After enrollment a site's private key lives only in
+  `/etc/wg-agent/` on that site; wireguard-manager serves configs without `PrivateKey` and clears the stored
+  key from the database. Sites not yet enrolled, and all **client** private keys, are still stored in the
   SQLite database (`prod.db`); protect and back it up accordingly.
-- The container holds no SSH keys and does not mount `/etc/wireguard`.
+- **Agent authentication.** Each agent authenticates with a per-site bearer credential, stored only as a
+  hash and revocable from the UI. The Agent endpoint is plain HTTP and is meant to be reachable only through
+  the WireGuard tunnel.
+- **Source-IP check.** wireguard-manager additionally requires agent requests to come from the site's tunnel
+  address (or localhost for the hub). Whether this check is effective depends on your Docker networking mode
+  (port publishing may hide real source IPs); see `docs/agent-protocol.md` for the behaviour and the
+  determined result for this deployment.
 
 ## Persistance/backup
 
