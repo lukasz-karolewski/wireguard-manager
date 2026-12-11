@@ -190,7 +190,8 @@ the compact UTF-8 JSON:
 - `config` must be key-less; the agent injects its key, writes `/etc/wireguard/<interfaceName>.conf`, brings the
   interface up, stores `agentEndpoint` + `credential` under `/etc/wg-agent/`, then connects to the SSE stream
   (which delivers the current release and reconciles).
-- `interfaceName` matches `^[a-zA-Z0-9_=+.-]{1,15}$`.
+- `interfaceName` matches `^[A-Za-z0-9_][A-Za-z0-9_.=+-]{0,14}$` (no leading `-`, so it can't be read as an
+  option by `wg`/`wg-quick`/`systemctl`).
 
 Fixtures: `bootstrap-bundle.json` (decoded) and `bootstrap-bundle.txt` (encoded, one line + `\n`).
 

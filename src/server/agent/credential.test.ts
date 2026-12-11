@@ -3,18 +3,19 @@ import { generateCredential, hashCredential } from "./credential";
 import { bootstrapBundleSchema } from "./protocol";
 
 describe("agent credential", () => {
-  test("generates a wga_ credential of 43 base64url chars, accepted by the bootstrap bundle schema", () => {
-    const credential = generateCredential();
-    expect(credential).toMatch(/^wga_[A-Za-z0-9_-]{43}$/);
-    expect(bootstrapBundleSchema.shape.credential.safeParse(credential).success).toBe(true);
+  test("generateCredential issues a wga_ token in the protocol format, unique per call", () => {
+    const first = generateCredential();
+    const second = generateCredential();
+
+    expect(first).toMatch(/^wga_[A-Za-z0-9_-]{43}$/);
+    expect(bootstrapBundleSchema.shape.credential.safeParse(first).success).toBe(true);
+    expect(first).not.toBe(second);
   });
 
-  test("generates a different credential every time", () => {
-    expect(generateCredential()).not.toBe(generateCredential());
-  });
-
-  test("hashes a credential to its sha256 lowercase hex digest", () => {
-    // echo -n "wga_test" | sha256sum
-    expect(hashCredential("wga_test")).toBe("6262888b152a73d8a405055cfc8f000321366af81bf4a89eb9a0ea069551e6c9");
+  test("hashCredential returns the sha256 lowercase hex digest", () => {
+    // echo -n "wga_3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" | sha256sum
+    expect(hashCredential("wga_3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")).toBe(
+      "6a1ac3b3d004c952a9dc872d564225d193597647b770302576d0ab5d77f0a860",
+    );
   });
 });

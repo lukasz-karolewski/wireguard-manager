@@ -99,6 +99,11 @@ describe("bootstrap bundle", () => {
     expect(() => decodeBootstrapBundle(encoded)).toThrow();
   });
 
+  test("rejects a bundle whose interface name starts with a dash", () => {
+    const bundle = { ...(readJsonFixture("bootstrap-bundle.json") as object), interfaceName: "-wg0" };
+    expect(bootstrapBundleSchema.safeParse(bundle).success).toBe(false);
+  });
+
   test("rejects a bundle whose config contains a PrivateKey", () => {
     const fixture = readJsonFixture("bootstrap-bundle.json") as { config: string };
     const bundle = { ...fixture, config: readFixture("site-config.injected.conf") };
