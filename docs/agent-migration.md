@@ -12,8 +12,8 @@ Do the **hub first**: every other site's agent reaches wireguard-manager through
 - **Settings → Agent endpoint** is set to the hub's tunnel address plus the published port, e.g.
   `http://10.13.1.1:8888`. It must be reachable from every site through the tunnel, and must not be exposed
   outside the tunnel/LAN.
-- On each site: root access, systemd, `curl`, `sha256sum` and `wireguard-tools` (`wg-quick`), on x86_64 or
-  aarch64.
+- On each site: root access, systemd, `curl`, `sha256sum` and `wireguard-tools` (`wg-quick`), on x86_64,
+  aarch64, or 32-bit ARM (`armv6l`/`armv7l`, e.g. a Raspberry Pi on 32-bit Raspberry Pi OS).
 - Console (or out-of-band) access to the site, in case the tunnel does not come back. See
   [Recovery](#recovery).
 
@@ -127,7 +127,7 @@ specific version, set `WG_AGENT_VERSION=agent-v1.2.3` (pass it through `sudo`, e
 
 Agent binaries are published as GitHub releases by `.github/workflows/agent.yaml` when a tag matching
 `agent-v*` (e.g. `agent-v0.1.0`) is pushed. Each release carries `wg-agent-linux-amd64`,
-`wg-agent-linux-arm64`, `wg-agent.service`, `install.sh` and `SHA256SUMS` (covering the binaries and the unit;
+`wg-agent-linux-arm64`, `wg-agent-linux-arm` (GOARM=6, for 32-bit ARM), `wg-agent.service`, `install.sh` and `SHA256SUMS` (covering the binaries and the unit;
 the installer verifies them). The binary reports the tag as its version (`wg-agent version` →
 `agent-v0.1.0`), which is also the value `WG_AGENT_VERSION` accepts.
 

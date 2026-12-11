@@ -70,7 +70,9 @@ main() {
   case "$(uname -m)" in
     x86_64 | amd64) arch=amd64 ;;
     aarch64 | arm64) arch=arm64 ;;
-    *) die "unsupported architecture: $(uname -m) (supported: x86_64, aarch64)" ;;
+    # 32-bit Raspberry Pi OS (Pi 1/Zero are ARMv6, Pi 2/3 on a 32-bit OS report armv7l): one GOARM=6 build runs on both.
+    armv6l | armv7l) arch=arm ;;
+    *) die "unsupported architecture: $(uname -m) (supported: x86_64, aarch64, armv6l, armv7l)" ;;
   esac
 
   local base
