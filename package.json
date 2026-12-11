@@ -80,5 +80,8 @@
     "vsdebug": "next dev"
   },
   "type": "module",
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true
+  }
 }
