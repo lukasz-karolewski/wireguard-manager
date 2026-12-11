@@ -28,6 +28,10 @@ const (
 
 var interfaceNameRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.=+-]{0,14}$`)
 
+// ValidInterfaceName reports whether name is a safe WireGuard interface name
+// (no leading "-", so it can't be read as an option by wg/wg-quick/systemctl).
+func ValidInterfaceName(name string) bool { return interfaceNameRE.MatchString(name) }
+
 // Config is the agent configuration. Dir and Credential are not part of
 // agent.json; the credential lives in its own file.
 type Config struct {
@@ -82,7 +86,7 @@ func (c Config) Validate() error {
 	if c.AgentEndpoint == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("agentEndpoint must be an http(s) URL, got %q", c.AgentEndpoint)
 	}
-	if !interfaceNameRE.MatchString(c.InterfaceName) {
+	if !ValidInterfaceName(c.InterfaceName) {
 		return fmt.Errorf("invalid interfaceName %q", c.InterfaceName)
 	}
 	if c.RollbackTimeoutSeconds <= 0 {
