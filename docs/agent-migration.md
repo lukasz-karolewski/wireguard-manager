@@ -53,16 +53,15 @@ Do the **hub first**: every other site's agent reaches wireguard-manager through
 
 ### The hub
 
-The hub's agent runs on the same host as the wireguard-manager container. With the shipped
-`docker-compose.yaml`, connections to `127.0.0.1` reach the container from the Docker bridge gateway
-(`172.17.0.1`), which fails the source-IP check. Either:
+The hub's agent runs on the same host as the wireguard-manager container. The Agent endpoint in Settings is
+shared by all sites, so it is normally the hub's **tunnel address** (e.g. `http://10.13.1.1:8888`), which works
+for the hub's agent too. Agents are authenticated by their credential; the optional source-IP check
+(`AGENT_SOURCE_IP_CHECK`) is off by default, so the hub's agent may also reach the container on localhost
+(`http://127.0.0.1:8888`). If you turn the check on (only behind a trusted proxy that appends
+`x-forwarded-for`), keep the hub on its tunnel address: with the shipped `docker-compose.yaml`, connections to
+`127.0.0.1` arrive from the Docker bridge gateway (`172.17.0.1`) and fail it.
 
-- keep the Agent endpoint pointed at the hub's **tunnel address** (e.g. `http://10.13.1.1:8888`), which the
-  hub's agent then connects from — the recommended setup; or
-- set `AGENT_SOURCE_IP_CHECK=off` in the container environment, in which case agents are authenticated by
-  their credential alone.
-
-Details: [agent-protocol.md → Source IP behind Docker](agent-protocol.md#source-ip-behind-docker).
+Details: [agent-protocol.md → Source IP](agent-protocol.md#source-ip).
 
 ## Re-keying a site
 
@@ -116,9 +115,9 @@ specific version, set `WG_AGENT_VERSION=agent-v1.2.3` (pass it through `sudo`, e
 
 - Agent logs: `journalctl -u wg-agent -f`. Tunnel: `journalctl -u wg-quick@wg0` and `sudo wg show`.
 - **401 / "needs re-enrollment"**: the credential was revoked or rotated; re-enroll the site.
-- **403**: the source-IP check rejected the request — the agent is not connecting from the site's tunnel
-  address. For the hub, see [The hub](#the-hub); behind rootless Docker, Docker Desktop or a NAT'ing reverse
-  proxy, set `AGENT_SOURCE_IP_CHECK=off`.
+- **403**: the source-IP check (enabled with `AGENT_SOURCE_IP_CHECK=on`) rejected the request — the agent is
+  not connecting from the site's tunnel address. For the hub, see [The hub](#the-hub); behind rootless Docker,
+  Docker Desktop or a NAT'ing reverse proxy, turn the check off.
 - **Cannot connect**: check that the Agent endpoint is reachable from the site through the tunnel
   (`curl -s http://10.13.1.1:8888/` from the site) and that `wg show` reports a recent handshake with the hub.
 - **Drift reported**: `/etc/wireguard/<interface>.conf` was edited outside wireguard-manager. Make the change in

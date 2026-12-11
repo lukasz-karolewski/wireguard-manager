@@ -28,4 +28,5 @@ services:
       - AUTH_URL=${AUTH_URL} # update to external url, for example http://localhost:3000
       - GOOGLE_ID=${GOOGLE_ID}
       - GOOGLE_SECRET=${GOOGLE_SECRET}
-      - AGENT_SOURCE_IP_CHECK=${AGENT_SOURCE_IP_CHECK:-on} # off if agents connect via loopback or through NAT (docs/agent-protocol.md)
+      # on only behind a trusted proxy that appends x-forwarded-for; otherwise clients can spoof it (docs/agent-protocol.md)
+      - AGENT_SOURCE_IP_CHECK=${AGENT_SOURCE_IP_CHECK:-off}

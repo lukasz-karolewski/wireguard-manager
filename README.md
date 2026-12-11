@@ -88,11 +88,11 @@ the hosts it manages.
 - **Agent authentication.** Each agent authenticates with a per-site bearer credential, stored only as a
   hash and revocable from the UI. The Agent endpoint is plain HTTP and is meant to be reachable only through
   the WireGuard tunnel.
-- **Source-IP check.** wireguard-manager additionally requires agent requests to come from the site's tunnel
-  address (or localhost for the hub). With the shipped `docker-compose.yaml`, tunnel addresses are preserved
-  but loopback is not, so point the hub's agent at the hub's tunnel address. The check is defence in depth, not
-  a boundary against a stolen credential; disable it with `AGENT_SOURCE_IP_CHECK=off`. Details in
-  `docs/agent-protocol.md` (Source IP behind Docker).
+- **Source-IP check (opt-in).** Off by default: the agent credential is the security boundary. The master can
+  only read an agent's source address from `x-forwarded-for`, which a client can set itself, so requiring the
+  site's tunnel address is meaningful only behind a trusted reverse proxy that appends the real peer address.
+  In that setup, `AGENT_SOURCE_IP_CHECK=on` adds defence in depth. Details in `docs/agent-protocol.md`
+  (Source IP).
 
 ## Persistance/backup
 

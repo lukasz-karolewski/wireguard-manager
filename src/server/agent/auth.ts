@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { env } from "~/env";
 import type { Agent } from "~/generated/prisma/client";
 import { db } from "~/server/db";
+import { getWgNetwork } from "~/server/site-config";
 import { generateCIDR } from "~/server/utils/common";
 import { hashCredential } from "./credential";
 import type { ErrorResponse } from "./protocol";
@@ -34,8 +35,9 @@ export async function authenticateAgent(request: Request): Promise<AgentAuthResu
 }
 
 /**
- * The TCP peer address. Route handlers can't see the socket; Next.js copies its remote address into
- * `x-forwarded-for` (only when the header is absent). The last hop is the one closest to us.
+ * The source address as the closest proxy saw it: the last `x-forwarded-for` hop. Route handlers can't see the
+ * socket, and Next.js only fills the header in when the request has none, so without a trusted proxy that
+ * appends the real peer, the client controls this value. That is why AGENT_SOURCE_IP_CHECK defaults to off.
  */
 function sourceIp(request: Request): string | undefined {
   const lastHop = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
@@ -48,7 +50,7 @@ async function isAllowedSource(siteId: number, ip: string | undefined): Promise<
   if (!ip || !isIP(ip)) return false;
   if (ip === "::1" || ip.startsWith("127.")) return true;
 
-  const wgNetwork = await db.settings.findUnique({ where: { name: "wg_network" } });
+  const wgNetwork = await getWgNetwork(db);
   if (!wgNetwork) return false;
-  return ip === generateCIDR(wgNetwork.value, siteId, 1).split("/")[0];
+  return ip === generateCIDR(wgNetwork, siteId, 1).split("/")[0];
 }

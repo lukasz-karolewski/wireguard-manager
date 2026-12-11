@@ -10,7 +10,7 @@ change to this document must update the fixtures, and therefore break whichever 
 ## Conventions
 
 - Base URL is the **Agent endpoint** from Settings, e.g. `http://10.13.1.1:8888`. Plain HTTP, reached only
-  through the WireGuard tunnel (the hub's own agent uses `http://127.0.0.1:8888`).
+  through the WireGuard tunnel (the hub's own agent can use `http://127.0.0.1:8888`).
 - All JSON is UTF-8, `Content-Type: application/json`. Field names are camelCase. Unknown fields must be ignored
   by the receiver.
 - `releaseId` is a positive integer (the master's `Release.id`).
@@ -29,23 +29,34 @@ Authorization: Bearer <credential>
 - The credential is issued at enrollment: `wga_` followed by 43 base64url characters (32 random bytes,
   unpadded), e.g. `wga_3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`. The master stores only its sha256 hex
   digest and identifies the site by it.
-- **Source-IP rule:** the TCP peer address must equal the site's tunnel address (`<wg_network>.<siteId>.1`,
-  e.g. `10.13.2.1` for site 2). Loopback (`127.0.0.1`, `::1`) is also accepted, for the hub's own agent.
-  IPv4-mapped IPv6 (`::ffff:10.13.2.1`) is normalised before comparison. Set `AGENT_SOURCE_IP_CHECK=off` on
-  the master to disable the check; auth then relies on the credential alone. See
-  [Source IP behind Docker](#source-ip-behind-docker).
+- **Source-IP rule (opt-in, off by default):** with `AGENT_SOURCE_IP_CHECK=on`, the source address must equal
+  the site's tunnel address (`<wg_network>.<siteId>.1`, e.g. `10.13.2.1` for site 2). Loopback (`127.0.0.1`,
+  `::1`) is also accepted, for the hub's own agent. IPv4-mapped IPv6 (`::ffff:10.13.2.1`) is normalised before
+  comparison. By default (`off`) auth relies on the credential alone: the master can only read the source
+  address from `x-forwarded-for`, which a client can set itself unless a trusted proxy appends the real peer
+  (see [Source IP](#source-ip)).
 
-| Condition                                  | Status |
-| ------------------------------------------ | ------ |
-| Missing / malformed `Authorization` header | 401    |
-| Unknown credential, or agent revoked       | 401    |
-| Valid credential, source IP not allowed    | 403    |
+| Condition                                          | Status |
+| -------------------------------------------------- | ------ |
+| Missing / malformed `Authorization` header         | 401    |
+| Unknown credential, or agent revoked               | 401    |
+| Valid credential, source IP not allowed (check on) | 403    |
 
 On 401 the agent must not retry faster than its normal backoff, and should log that it needs re-enrollment.
 
-### Source IP behind Docker
+### Source IP
 
-Measured with Docker 29 and the `docker-compose.yaml` port mapping (`8888:3000`, default bridge network,
+The master reads the source address from `x-forwarded-for` (last entry): Next.js route handlers cannot see the
+socket, and Next.js fills that header with the socket address **only when the request has none**. A client can
+therefore send its own `x-forwarded-for` and pass any source-IP check. So the check is **off by default** — the
+credential is the security boundary — and should only be turned on (`AGENT_SOURCE_IP_CHECK=on`) when a trusted
+reverse proxy in front of the master appends the real peer address to `x-forwarded-for` (and the tunnel
+addresses reach that proxy unchanged). Even then it is defence in depth against a credential used from the
+wrong site, not a boundary.
+
+#### Behind Docker
+
+If you turn the check on, note what the shipped `docker-compose.yaml` preserves. Measured with Docker 29 and the `docker-compose.yaml` port mapping (`8888:3000`, default bridge network,
 default userland proxy), printing the socket peer inside the container:
 
 | Client connects to                               | Container sees                                                       |
@@ -55,15 +66,10 @@ default userland proxy), printing the socket peer inside the container:
 | `127.0.0.1` / `::1` on the host                  | the bridge gateway (`172.17.0.1`) — **not** preserved (docker-proxy) |
 
 Traffic from remote sites arrives on the host's WireGuard interface and is DNAT'd to the container, so their
-tunnel addresses are preserved and the check works. Loopback is not: the hub's own agent must use the hub's
-tunnel address as its Agent endpoint (e.g. `http://10.13.1.1:8888`, which it then connects from), or the
-check must be turned off. Deployments that rewrite source addresses (rootless Docker, Docker Desktop, a NAT'ing
-reverse proxy) must set `AGENT_SOURCE_IP_CHECK=off`.
-
-The master reads the peer from `x-forwarded-for` (last entry): Next.js route handlers cannot see the socket,
-and Next.js fills that header with the socket address only when the client did not send one. The check is
-therefore defence in depth against a credential used from the wrong site, not a boundary against a holder of a
-stolen credential, who can set the header. The credential is the security boundary.
+tunnel addresses are preserved. Loopback is not: with the check on, the hub's own agent must use the hub's
+tunnel address as its Agent endpoint (e.g. `http://10.13.1.1:8888`). With the default (check off) the hub's
+agent can use `http://127.0.0.1:8888`. Deployments that rewrite source addresses (rootless Docker, Docker
+Desktop, a NAT'ing reverse proxy) must leave the check off.
 
 ## Endpoints
 

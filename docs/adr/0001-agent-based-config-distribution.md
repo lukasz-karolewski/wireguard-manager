@@ -37,6 +37,10 @@ Every site — including the hub host the app runs on — runs a small **agent**
 - Additionally, the request source IP must equal the site's tunnel address (localhost allowed for the hub's own
   agent). WireGuard's AllowedIPs makes this cryptographically meaningful. If Docker's published port does not
   preserve source IPs in a given deployment, the check is skipped rather than breaking auth.
+  - In practice the master can only read the source address from `x-forwarded-for`, which Next.js fills in only
+    when the client sent none, so a client can forge it. The check therefore ships off
+    (`AGENT_SOURCE_IP_CHECK=off`, the skip above) and is opt-in for deployments behind a trusted proxy that
+    appends the real peer address.
 
 ### Keys
 
