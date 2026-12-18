@@ -78,7 +78,7 @@ export async function downloadAllConfigsForSite(clientId: number, siteId: number
 }
 
 export function emptyToNull<T extends z.ZodType>(schema: T) {
-  return schema.nullable().or(emptyStringToNull);
+  return emptyStringToNull.or(schema.nullable());
 }
 
 // Formats a date with day, short month, year and 2-digit hour/minute.

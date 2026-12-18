@@ -31,6 +31,26 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe("clientRouter owner selection", () => {
+  test.each([
+    { expectedOwner: "user-1", ownerId: "" },
+    { expectedOwner: "user-2", ownerId: "user-2" },
+  ])("create assigns $expectedOwner for ownerId '$ownerId'", async ({ expectedOwner, ownerId }) => {
+    vi.mocked(wgPubkey).mockResolvedValue(PUBLIC_KEY);
+    const tx = {
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      client: { create: vi.fn().mockResolvedValue({ id: 1 }) },
+    };
+    const db = { $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)) };
+
+    await createCaller(db).create({ name: "c", ownerId, private_key: PRIVATE_KEY, siteIds: [] });
+
+    expect(tx.client.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ createdById: "user-1", ownerId: expectedOwner }),
+    });
+  });
+});
+
 describe("clientRouter key validation", () => {
   test.each(MALICIOUS_KEYS)("create rejects malicious private_key %j", async (key) => {
     const db = { $transaction: vi.fn() };
