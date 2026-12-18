@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess as sp
 import sys
 import tempfile
@@ -77,10 +78,26 @@ def eligible(p):
     )
 
 
+def node_env():
+    # Desktop hooks may run without the shell startup files that load NVM.
+    if shutil.which("node"):
+        return None
+    nvm = Path(os.environ.get("NVM_DIR") or Path.home() / ".nvm") / "nvm.sh"
+    if nvm.is_file():
+        node = sp.check_output(
+            ["bash", "-c", 'source "$1" --no-use && nvm which default', "bash", str(nvm)],
+            text=True,
+        ).strip()
+        path = os.environ.get("PATH", os.defpath)
+        return {**os.environ, "PATH": f"{Path(node).parent}{os.pathsep}{path}"}
+    raise SystemExit("Node.js is missing from the hook PATH. Install Node or configure NVM.")
+
+
 def run(cmd, cwd):
     if not Path(cmd[0]).is_file() and "/" in str(cmd[0]):
         raise SystemExit(f"Missing {cmd[0]}. Run bin/hooks/setup-worktree.sh first.")
-    sp.run(cmd, cwd=cwd, check=True)
+    env = node_env() if Path(cmd[0]).name in ("node", "biome") else None
+    sp.run(cmd, cwd=cwd, check=True, env=env)
 
 
 def check_files(files, base=ROOT, fix=False):
