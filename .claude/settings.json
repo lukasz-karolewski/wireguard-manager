@@ -1,0 +1,61 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/bin/hooks/agent.py\"",
+            "timeout": 12,
+            "type": "command"
+          }
+        ],
+        "matcher": "^(Edit|Write|apply_patch)$"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/bin/hooks/agent.py\"",
+            "timeout": 5,
+            "type": "command"
+          }
+        ],
+        "matcher": "^Bash$"
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/bin/hooks/agent.py\"",
+            "timeout": 5,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/bin/hooks/agent.py\"",
+            "timeout": 18,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "python3 -B \"$(git rev-parse --show-toplevel)/bin/hooks/agent.py\"",
+            "timeout": 8,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  }
+}
