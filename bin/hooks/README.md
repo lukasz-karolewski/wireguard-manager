@@ -1,11 +1,10 @@
 # Local verification
 
-From a trusted checkout run `bin/hooks/setup-worktree.sh` once per worktree. It installs locked dependencies and enables the repository-relative Git hooks in this clone. For an already provisioned checkout use `bin/hooks/install.sh`. Check `git config --get core.hooksPath` and review the new project hook definitions in both clients. Use WSL Git with Python 3.10+, Node and the package manager on PATH. Codex requires trust in /hooks. Review these scripts before enabling them.
+Use Python 3.10+, Node and npm. Run `bin/hooks/setup-worktree.sh` in a fresh worktree or `bin/hooks/install.sh` if dependencies are installed. Confirm `git config --get core.hooksPath` prints `bin/hooks`.
 
-- `bin/hooks/check.sh --changed` checks working changes. `--fix` uses safe fixes and skips staged paths.
-- `bin/hooks/check.sh --fast` runs local package checks. Pre-push passes the changed paths and requires the exact checked-out, clean commit. Fetch first when a deployment branch advances.
-- `bin/hooks/check.sh --full` runs the heavier local suite. Browser and integration jobs may need additional services. CI remains authoritative.
-- `python3 -B bin/hooks/test.py` exercises the adapters, partial commits, secret checks and loop protection in throwaway repositories.
-- For changes to auth, money, deployment, permissions, schemas or the verification rules, run `bin/hooks/review.sh BASE` and hand the resulting prompt to the other agent in a fresh session. It sends nothing automatically. Resolve concrete findings before release.
+- During development, run `bin/hooks/check.sh --changed` for quick feedback. Use `--fix` to apply safe fixes to unstaged files. It skips files with staged changes.
+- Pre-commit checks staged content without rewriting the index or working tree. It catches common credential patterns. Keep real secrets out of development.
+- Pre-push runs `bin/hooks/check.sh --fast` on the clean, checked-out commit. It checks Prisma, lint and types, then runs tests related to changed source files. With no paths, including on a new branch, it runs all tests.
+- CI runs `python3 -B bin/hooks/test.py` in temporary repositories, checks the committed diff and runs `bin/hooks/check.sh --full` for all tests and a production build.
 
-The pre-commit hook checks staged blobs, even when a file has unstaged edits. It never writes to the index. Credential checks catch common patterns only. The agent adapters report unsafe shell commands, format explicitly edited files and check changes since the prompt before stopping. The first failed stop asks for correction. A continued turn can finish with diagnostics. Command matching is a convenience, not a security boundary. Keep real credentials out of development and use disposable databases for tests.
+For authentication, permissions, schema, deployment or verification changes, run `bin/hooks/review.sh BASE` and give the prompt to an independent reviewer. Include the working diff for uncommitted changes. Resolve concrete findings before release.

@@ -1,6 +1,5 @@
 """Run with python3 -B bin/hooks/test.py. All mutations stay in a temporary repo."""
 
-import json
 import os
 from pathlib import Path
 import shutil
@@ -39,18 +38,6 @@ class Hooks(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stderr)
         return result
 
-    def agent(self, event, command="", ok=True, **kwargs):
-        payload = dict(
-            session_id="test",
-            cwd=str(self.root),
-            hook_event_name=event,
-            tool_input={"command": command},
-            **kwargs,
-        )
-        return self.run_cmd(
-            "python3", "-B", "bin/hooks/agent.py", payload=json.dumps(payload), ok=ok
-        )
-
     def test_index(self):
         f = self.root / "a test.sh"
         f.write_text("if then\n")
@@ -74,23 +61,6 @@ class Hooks(unittest.TestCase):
             self.run_cmd("bin/hooks/pre-commit", ok=False)
             self.run_cmd("git", "rm", "--cached", name)
 
-    def test_agent(self):
-        self.agent("PreToolUse", "git push origin HEAD:main")
-        for cmd in (
-            "git commit -n",
-            "git commit -nm test",
-            "git push -fu",
-            "git push --no-verify",
-            "git reset --hard",
-            "git -c core.hooksPath=/dev/null commit",
-        ):
-            self.assertEqual(self.agent("PreToolUse", cmd, ok=False).returncode, 2)
-        self.agent("UserPromptSubmit")
-        self.agent("Stop")
-        (self.root / "bad.sh").write_text("if then\n")
-        self.assertEqual(self.agent("Stop", ok=False).returncode, 2)
-        self.agent("Stop", stop_hook_active=True)
-
     def test_push_ref(self):
         sha = self.run_cmd("git", "rev-parse", "HEAD").stdout.strip()
         # Tags and deletions do not deploy branch contents.
@@ -104,24 +74,8 @@ class Hooks(unittest.TestCase):
             ok=False,
         )
 
-    def test_patch(self):
-        (self.root / "example.sh").write_text("if then\n")
-        self.agent(
-            "PostToolUse",
-            "*** Begin Patch\n*** Update File: example.sh\n*** End Patch",
-            ok=False,
-        )
-        self.run_cmd("git", "add", "example.sh")
-        self.agent(
-            "PostToolUse", "*** Begin Patch\n*** Update File: example.sh\n*** End Patch"
-        )
-
     def test_partial_biome(self):
-        binary = (
-            ROOT
-            / ("web" if (ROOT / "web/package.json").exists() else ".")
-            / "node_modules/.bin/biome"
-        )
+        binary = ROOT / "node_modules/.bin/biome"
         if not binary.is_file():
             self.skipTest("Biome is not installed in this environment")
         (self.root / "node_modules").symlink_to(
@@ -136,12 +90,6 @@ class Hooks(unittest.TestCase):
         self.assertIn("unsafe.ts", result.stderr)
         self.run_cmd("git", "add", "unsafe.ts")
         self.run_cmd("bin/hooks/pre-commit")
-
-    def test_mirrored(self):
-        def hooks(p):
-            return json.loads((ROOT / p).read_text())["hooks"]
-
-        self.assertEqual(hooks(".claude/settings.json"), hooks(".codex/hooks.json"))
 
 
 if __name__ == "__main__":
