@@ -29,7 +29,7 @@
     "diff": "^9.0.0",
     "dotenv": "^18.0.10",
     "lodash": "^4.18.1",
-    "next": "16.5.1",
+    "next": "16.5.3",
     "postcss": "^8.5.33",
     "prisma": "^7.10.1",
     "qrcode.react": "^4.2.0",
@@ -46,7 +46,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
-    "@next/bundle-analyzer": "16.5.1",
+    "@next/bundle-analyzer": "16.5.3",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
@@ -56,7 +56,7 @@
     "@types/lodash": "^4.17.27",
     "@types/node": "^26.6.12",
     "@types/qrcode.react": "^3.0.0",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@vitejs/plugin-react": "^6.3.1",
     "globals": "^17.15.0",
     "jsdom": "^31.2.0",
@@ -65,7 +65,7 @@
   },
   "name": "wireguard-manager",
   "overrides": {
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "readdir-glob": {
       "minimatch": "^11.0.5"
     }
