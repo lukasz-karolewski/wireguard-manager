@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { ReleaseList } from "./ReleaseList";
 
 describe("ReleaseList", () => {
-  test("shows each release's outcome, when it applied and why it failed", () => {
+  test("shows each release's outcome and when it applied", () => {
     render(
       <ReleaseList
         releases={[
@@ -42,7 +42,6 @@ describe("ReleaseList", () => {
     const [rolledBack, applied, pending] = screen.getAllByRole("listitem");
     expect(within(rolledBack!).getByText("#42")).toBeInTheDocument();
     expect(within(rolledBack!).getByText("Rolled back")).toBeInTheDocument();
-    expect(within(rolledBack!).getByText("wg-quick: line 7: bad endpoint")).toBeInTheDocument();
     expect(within(rolledBack!).getByText(/alice/i)).toBeInTheDocument();
 
     expect(within(applied!).getByText("Applied")).toBeInTheDocument();

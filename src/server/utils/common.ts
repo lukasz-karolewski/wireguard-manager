@@ -140,7 +140,7 @@ function assignSiteCIRD(wg_network: string, site_id: number) {
   return generateCIDR(wg_network, site_id, 1);
 }
 
-function assignSiteClientCIDR(wg_network: string, site_id: number, client_id: number) {
+export function assignSiteClientCIDR(wg_network: string, site_id: number, client_id: number) {
   // allow only traffic coming directly from the client
   // adding 1, because autoincrement starts at 1, which is the site itself
   return generateCIDR(wg_network, site_id, client_id + 1, "32");

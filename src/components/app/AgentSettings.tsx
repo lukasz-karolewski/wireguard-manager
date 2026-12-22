@@ -6,15 +6,10 @@ import { canSelfUpdate } from "~/lib/agent-version";
 import { cn } from "~/lib/cn";
 import { ROLLBACK_TIMEOUT_SECONDS } from "~/server/agent/protocol";
 import type { RouterOutputs } from "~/trpc/shared";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Card } from "../ui/card";
 import { Checkbox } from "../ui/checkbox";
 import { controlClassName } from "../ui/field-styles";
-import { StatusDot } from "../ui/status-dot";
-import { Timestamp } from "../ui/timestamp";
 import { CopyableCommand } from "./CopyableCommand";
-import { ReleaseStatusBadge } from "./ReleaseStatusBadge";
 
 const AGENT_INSTALL_SCRIPT_URL =
   "https://github.com/lukasz-karolewski/wireguard-manager/releases/latest/download/install.sh";
@@ -32,7 +27,7 @@ export function agentInstallCommand(interfaceName: string) {
 }
 
 interface Props {
-  /** Enrollment actions (re-enroll, rotate, revoke), shown in the card's header. */
+  /** Enrollment actions (re-enroll, rotate, revoke), shown last. */
   actions?: ReactNode;
   /** Turns automatic agent updates on or off; without it the setting is shown read-only. */
   onAutoUpdateChange?: (autoUpdate: boolean) => void;
@@ -48,10 +43,10 @@ interface Props {
 }
 
 /**
- * Liveness, version, last apply outcome and drift of a site's agent, its rollback timeout, and the ways to
- * upgrade it: a button once the agent can update itself, and the installer command.
+ * Everything about a site's agent that is rarely touched: how it updates itself, its rollback timeout and its
+ * credential. Whether it is online and what it runs is on the page itself (SiteOverview).
  */
-export const AgentStatusCard: FC<Props> = ({
+export const AgentSettings: FC<Props> = ({
   actions,
   onAutoUpdateChange,
   onRollbackTimeoutChange,
@@ -61,77 +56,39 @@ export const AgentStatusCard: FC<Props> = ({
   updating = false,
 }) => {
   const selfUpdating = canSelfUpdate(status.version);
-  const headingId = useId();
 
   return (
-    <section aria-labelledby={headingId}>
-      <Card className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 id={headingId}>Agent status</h3>
-          <span className="inline-flex items-center gap-1.5 text-label text-ink">
-            <StatusDot color={status.online ? "success" : "neutral"} />
-            {status.online ? "Online" : "Offline"}
-          </span>
-          {status.drift ? <Badge variant="warning">Drift detected</Badge> : null}
-          {actions ? <div className="ml-auto">{actions}</div> : null}
-        </div>
-
-        <dl className="grid gap-4 sm:grid-cols-3">
-          <Item label="Last seen">
-            <Timestamp fallback="Never" value={status.lastSeenAt} />
-          </Item>
-          <Item label="Version">
-            <span className="font-mono">{status.version ?? "Unknown"}</span>
-          </Item>
-          <Item label="Last apply">
-            {status.lastApply ? (
-              <span className="inline-flex flex-wrap items-center gap-2">
-                <ReleaseStatusBadge status={status.lastApply.status} />
-                <Timestamp className="text-caption text-ink-muted" value={status.lastApply.at} />
+    <div className="flex flex-col gap-6">
+      <Group title="Updates">
+        {selfUpdating ? (
+          <label className="flex items-start gap-2 text-ink text-label">
+            <Checkbox
+              checked={status.autoUpdate}
+              className="mt-0.5"
+              disabled={!onAutoUpdateChange || savingAutoUpdate}
+              onChange={(event) => onAutoUpdateChange?.(event.target.checked)}
+            />
+            <span>
+              Update automatically
+              <span className="block text-caption text-ink-muted">
+                Installs new agent releases within hours of being published.
               </span>
-            ) : (
-              "None yet"
-            )}
-          </Item>
-        </dl>
-
-        {status.lastApply?.error ? (
-          <pre className="whitespace-pre-wrap rounded-md border border-danger/30 bg-danger/10 px-3 py-2 font-mono text-caption text-danger">
-            {status.lastApply.error}
-          </pre>
+            </span>
+          </label>
         ) : null}
-
-        <RollbackTimeoutForm onSave={onRollbackTimeoutChange} seconds={status.rollbackTimeoutSeconds} />
-
+        {selfUpdating && onUpdate ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button disabled={!status.online || updating} onClick={onUpdate} size="sm" variant="secondary">
+              Update now
+            </Button>
+            <span className="text-caption text-ink-muted">
+              {status.online
+                ? "Installs the newest agent release, if there is one."
+                : "Available when the agent is online."}
+            </span>
+          </div>
+        ) : null}
         <div className="flex flex-col gap-1.5">
-          {selfUpdating ? (
-            <label className="flex items-start gap-2 text-label text-ink">
-              <Checkbox
-                checked={status.autoUpdate}
-                className="mt-0.5"
-                disabled={!onAutoUpdateChange || savingAutoUpdate}
-                onChange={(event) => onAutoUpdateChange?.(event.target.checked)}
-              />
-              <span>
-                Update automatically
-                <span className="block text-caption text-ink-muted">
-                  Installs new agent releases within hours of being published.
-                </span>
-              </span>
-            </label>
-          ) : null}
-          {selfUpdating && onUpdate ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button disabled={!status.online || updating} onClick={onUpdate} size="sm" variant="secondary">
-                Update now
-              </Button>
-              <span className="text-caption text-ink-muted">
-                {status.online
-                  ? "Installs the newest agent release, if there is one."
-                  : "Available when the agent is online."}
-              </span>
-            </div>
-          ) : null}
           <span className="text-caption text-ink-muted">
             {selfUpdating
               ? "Or upgrade by hand (run on the site)"
@@ -139,16 +96,20 @@ export const AgentStatusCard: FC<Props> = ({
           </span>
           <CopyableCommand command={AGENT_UPGRADE_COMMAND} copyLabel="Copy upgrade command" />
         </div>
-      </Card>
-    </section>
+      </Group>
+      <Group title="Rollback">
+        <RollbackTimeoutForm onSave={onRollbackTimeoutChange} seconds={status.rollbackTimeoutSeconds} />
+      </Group>
+      {actions ? <Group title="Credential">{actions}</Group> : null}
+    </div>
   );
 };
 
-const Item: FC<{ children: ReactNode; label: string }> = ({ children, label }) => (
-  <div className="min-w-0">
-    <dt className="text-caption text-ink-muted">{label}</dt>
-    <dd className="mt-1 text-label text-ink">{children}</dd>
-  </div>
+const Group: FC<{ children: ReactNode; title: string }> = ({ children, title }) => (
+  <section className="flex flex-col gap-3">
+    <h3 className="font-semibold text-label">{title}</h3>
+    {children}
+  </section>
 );
 
 const RollbackTimeoutForm: FC<{ onSave?: (seconds: number) => void; seconds: number }> = ({ onSave, seconds }) => {

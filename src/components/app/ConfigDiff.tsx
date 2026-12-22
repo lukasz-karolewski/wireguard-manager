@@ -2,13 +2,13 @@
 
 import { clsx } from "clsx";
 import { diffLines } from "diff";
-import { type FC, useMemo, useState } from "react";
+import { type FC, type ReactNode, useMemo, useState } from "react";
 
 interface ConfigDiffProps {
-  leftLabel?: string;
+  leftLabel?: ReactNode;
   newValue: string;
   oldValue: string;
-  rightLabel?: string;
+  rightLabel?: ReactNode;
   /**
    * When false, unchanged lines are hidden and only additions/removals are shown.
    * Defaults to true to preserve existing behavior.

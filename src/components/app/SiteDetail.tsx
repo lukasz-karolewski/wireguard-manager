@@ -3,21 +3,26 @@
 import NiceModal from "@ebay/nice-modal-react";
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import type { FC } from "react";
+import { type FC, useEffect, useRef } from "react";
 import { toast } from "react-hot-toast";
 
+import { mergePeers } from "~/lib/site-peers";
 import { api } from "~/trpc/react";
 import type { RouterOutputs } from "~/trpc/shared";
 import { Badge } from "../ui/badge";
-import { Button, buttonVariants } from "../ui/button";
+import { Button } from "../ui/button";
+import { Disclosure } from "../ui/disclosure";
 import PageHeader from "../ui/page-header";
 import { AddEditSiteModal, mapSiteForEdit } from "./AddEditSiteModal";
 import { AgentCredentialActions } from "./AgentEnrollmentControls";
-import { AgentPeerTable } from "./AgentPeerTable";
+import { AgentSettings } from "./AgentSettings";
 import { AgentSetupCard } from "./AgentSetupCard";
-import { AgentStatusCard } from "./AgentStatusCard";
-import { ConfigDiff } from "./ConfigDiff";
+import ConfirmModal from "./ConfirmModal";
 import { ReleaseList } from "./ReleaseList";
+import { SiteAlerts } from "./SiteAlerts";
+import { SiteNetworkCard } from "./SiteNetworkCard";
+import { SiteOverview } from "./SiteOverview";
+import { SitePeerTable } from "./SitePeerTable";
 
 interface SiteDetailProps {
   agentEndpointSet: boolean;
@@ -29,6 +34,9 @@ interface SiteDetailProps {
 
 /** How often the agent's status is re-read, so it shows online/offline promptly. */
 const AGENT_STATUS_POLL_MS = 5000;
+
+/** Releases listed on the page itself; the rest are in the release history. */
+const RECENT_RELEASES = 3;
 
 export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus, data, enrollment, releases }) => {
   const router = useRouter();
@@ -67,9 +75,19 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
   // Until an enrolled agent has reported once, the page shows setup steps instead of its status.
   const reportedStatus = enrolled && liveAgentStatus?.lastSeenAt ? liveAgentStatus : null;
 
-  const refresh = () => {
+  const latestRelease = releases[0];
+  const drift = reportedStatus?.drift ?? false;
+  const peers = mergePeers(data.peers, reportedStatus?.peers ?? []);
+
+  // The polled status is the first to know that the agent applied (or failed) a release; the releases and the
+  // config state are rendered on the server, so re-read them when that happens.
+  const applyOutcome = `${liveAgentStatus?.appliedReleaseId}/${liveAgentStatus?.lastApply?.at?.getTime()}`;
+  const shownApplyOutcome = useRef(applyOutcome);
+  useEffect(() => {
+    if (shownApplyOutcome.current === applyOutcome) return;
+    shownApplyOutcome.current = applyOutcome;
     router.refresh();
-  };
+  }, [applyOutcome, router]);
 
   const { isPending: isDeploying, mutate: deploy } = api.site.deploy.useMutation({
     onError: (err) => {
@@ -88,48 +106,29 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
     },
   });
 
+  const onDeploy = async () => {
+    if (drift) {
+      await NiceModal.show(ConfirmModal, {
+        actionName: "Overwrite and deploy",
+        message: (
+          <p>
+            The config on <strong>{data.site.name}</strong> was edited by hand. Deploying replaces those edits.
+          </p>
+        ),
+        title: "Overwrite edits on the site?",
+      });
+    }
+    deploy({ id: data.site.id });
+  };
+
   return (
     <>
       <PageHeader
-        description={
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <span className="font-mono text-label">{data.site.endpointAddress}</span>
-            {data.site.isDefault && <Badge variant="accent">Default</Badge>}
-            {data.site.needsDeploy ? (
-              <Badge variant="warning">Needs redeploy</Badge>
-            ) : (
-              <Badge variant="success">Up to date</Badge>
-            )}
-          </span>
-        }
+        description={data.site.isDefault ? <Badge variant="accent">Default</Badge> : undefined}
         parent="Sites"
         parentHref="/sites"
         title={data.site.name}
       >
-        <Button
-          onClick={() => {
-            void navigator.clipboard.writeText(data.config);
-            toast.success("Copied to clipboard");
-          }}
-          variant="ghost"
-        >
-          Copy to clipboard
-        </Button>
-        <Button
-          onClick={async () => {
-            await NiceModal.show(AddEditSiteModal, {
-              keyManagedByAgent: Boolean(enrollment),
-              site: mapSiteForEdit(data.site),
-            });
-            refresh();
-          }}
-          variant="ghost"
-        >
-          Edit
-        </Button>
-        <NextLink className={buttonVariants({ variant: "ghost" })} href={`/sites/${data.site.id}/versions`}>
-          Release history
-        </NextLink>
         {!data.site.isDefault && (
           <Button
             onClick={() => {
@@ -141,57 +140,126 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
           </Button>
         )}
         <Button
-          disabled={isDeploying || !data.site.needsDeploy}
-          onClick={() => {
-            deploy({ id: data.site.id });
+          onClick={async () => {
+            await NiceModal.show(AddEditSiteModal, {
+              keyManagedByAgent: Boolean(enrollment),
+              site: mapSiteForEdit(data.site),
+            });
+            router.refresh();
           }}
-          variant="default"
+          variant="secondary"
         >
-          Deploy
+          Edit site
         </Button>
       </PageHeader>
-      <div className="mb-8 flex flex-col gap-4">
-        {reportedStatus ? (
-          <>
-            <AgentStatusCard
-              actions={
-                <AgentCredentialActions
-                  agentEndpointSet={agentEndpointSet}
-                  showReEnroll={true}
-                  siteId={data.site.id}
-                  siteName={data.site.name}
-                />
-              }
-              onAutoUpdateChange={(autoUpdate) => {
-                setAutoUpdate({ autoUpdate, siteId: data.site.id });
-              }}
-              onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
-                setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
-              }}
-              onUpdate={() => {
-                requestUpdate({ siteId: data.site.id });
-              }}
-              savingAutoUpdate={isSavingAutoUpdate}
+
+      <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-4">
+          {reportedStatus ? (
+            <SiteOverview
+              latestRelease={latestRelease}
+              needsDeploy={data.site.needsDeploy}
+              peers={peers}
               status={reportedStatus}
-              updating={isRequestingUpdate}
             />
-            <AgentPeerTable peers={reportedStatus.peers} />
-          </>
-        ) : (
-          <AgentSetupCard
-            agentEndpointSet={agentEndpointSet}
-            enrolled={enrolled}
-            interfaceName={data.site.interfaceName}
-            siteId={data.site.id}
-            siteName={data.site.name}
+          ) : (
+            <AgentSetupCard
+              agentEndpointSet={agentEndpointSet}
+              enrolled={enrolled}
+              interfaceName={data.site.interfaceName}
+              siteId={data.site.id}
+              siteName={data.site.name}
+            />
+          )}
+          <SiteAlerts
+            config={data.config}
+            configChanged={data.site.configChanged}
+            deployedConfig={data.deployedConfig}
+            deploying={isDeploying}
+            drift={drift}
+            latestRelease={latestRelease}
+            needsDeploy={data.site.needsDeploy}
+            onDeploy={() => {
+              void onDeploy();
+            }}
           />
-        )}
+        </div>
+
+        <section>
+          <h2 className="mb-3">Peers</h2>
+          <SitePeerTable monitored={reportedStatus !== null} peers={peers} />
+        </section>
+
+        <div className="grid gap-8 lg:grid-cols-2">
+          <section className="min-w-0">
+            <h2 className="mb-3">Network</h2>
+            <SiteNetworkCard site={data.site} />
+          </section>
+          <section className="min-w-0">
+            <div className="mb-3 flex items-baseline justify-between gap-4">
+              <h2>Recent releases</h2>
+              {releases.length > 0 ? (
+                <NextLink
+                  className="text-accent text-label underline-offset-4 hover:underline"
+                  href={`/sites/${data.site.id}/versions`}
+                >
+                  Release history
+                </NextLink>
+              ) : null}
+            </div>
+            <ReleaseList releases={releases.slice(0, RECENT_RELEASES)} />
+          </section>
+        </div>
+
+        <div className="flex flex-col gap-3">
+          {reportedStatus ? (
+            <Disclosure description="Updates, rollback timeout and credential" title="Agent settings">
+              <AgentSettings
+                actions={
+                  <AgentCredentialActions
+                    agentEndpointSet={agentEndpointSet}
+                    showReEnroll={true}
+                    siteId={data.site.id}
+                    siteName={data.site.name}
+                  />
+                }
+                onAutoUpdateChange={(autoUpdate) => {
+                  setAutoUpdate({ autoUpdate, siteId: data.site.id });
+                }}
+                onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
+                  setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
+                }}
+                onUpdate={() => {
+                  requestUpdate({ siteId: data.site.id });
+                }}
+                savingAutoUpdate={isSavingAutoUpdate}
+                status={reportedStatus}
+                updating={isRequestingUpdate}
+              />
+            </Disclosure>
+          ) : null}
+          <Disclosure
+            description={`The full ${data.site.interfaceName}.conf, without the site's private key`}
+            title="Generated config"
+          >
+            <div className="flex flex-col items-start gap-3">
+              <Button
+                onClick={() => {
+                  void navigator.clipboard.writeText(data.config);
+                  toast.success("Copied to clipboard");
+                }}
+                size="sm"
+                variant="secondary"
+              >
+                Copy config
+              </Button>
+              <pre className="w-full overflow-x-auto rounded-md bg-surface-2 p-3 font-mono text-caption leading-5">
+                {data.config}
+              </pre>
+            </div>
+          </Disclosure>
+        </div>
       </div>
-      <ConfigDiff leftLabel="Deployed" newValue={data.config} oldValue={data.deployedConfig} rightLabel="Generated" />
-      <section className="mt-8">
-        <h2 className="mb-3">Releases</h2>
-        <ReleaseList releases={releases} />
-      </section>
     </>
   );
 };
