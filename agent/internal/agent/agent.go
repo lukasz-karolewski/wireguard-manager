@@ -45,8 +45,8 @@ type Options struct {
 
 	// Updater replaces the agent binary (nil: no update support).
 	Updater Updater
-	// AutoUpdate makes the agent look for new versions by itself. An update that is already installed is
-	// confirmed or rolled back either way.
+	// AutoUpdate makes the agent look for new versions by itself. Without it the agent still updates when the
+	// master asks for it, and an installed update is confirmed or rolled back either way.
 	AutoUpdate bool
 	// UpdateInterval: time between update checks (default 6h). The first check comes within an hour, or
 	// within UpdateInterval if that is shorter.
@@ -80,6 +80,7 @@ type Agent struct {
 	updateInterval       time.Duration
 	updateConfirmTimeout time.Duration
 	stagedUpdates        chan string // versions ready to install
+	updateRequests       chan struct{}
 	exit                 func(code int)
 }
 
@@ -146,6 +147,7 @@ func New(o Options) *Agent {
 		updateInterval:       o.UpdateInterval,
 		updateConfirmTimeout: o.UpdateConfirmTimeout,
 		stagedUpdates:        make(chan string),
+		updateRequests:       make(chan struct{}, 1),
 		exit:                 o.Exit,
 	}
 }
@@ -260,7 +262,7 @@ func (a *Agent) session(ctx context.Context) error {
 
 	activity := &activityReader{r: body}
 	activity.touch()
-	events := make(chan protocol.ReleaseEvent)
+	events := make(chan protocol.Event)
 	readErr := make(chan error, 1)
 	go func() {
 		r := protocol.NewSSEReader(activity)
@@ -307,7 +309,11 @@ func (a *Agent) session(ctx context.Context) error {
 				return ErrRestart
 			}
 		case ev := <-events:
-			if err := a.reconcile(sctx, ev); err != nil {
+			if ev.Update {
+				a.requestUpdate()
+				continue
+			}
+			if err := a.reconcile(sctx, *ev.Release); err != nil {
 				return err
 			}
 		}

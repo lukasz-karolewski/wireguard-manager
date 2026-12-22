@@ -82,7 +82,10 @@ Response: `200`, `Content-Type: text/event-stream`, `Cache-Control: no-cache`. T
    Release that is not `superseded`) as a `release` event. If the site has no Release yet, no event is sent until
    the first Deploy. A release that is not a key-less render (stored before agents existed) is never sent.
 3. On every Deploy for this site, another `release` event is sent.
-4. A heartbeat comment `: heartbeat` is sent about every **25 s**.
+4. When an admin asks for an agent update, an `update` event (fixture: `event.update.json`) is sent, with `{}` as its
+   data. The agent then looks for a newer agent release right away. It is not repeated on reconnect. Agents before
+   `agent-v0.1.3` ignore it.
+5. A heartbeat comment `: heartbeat` is sent about every **25 s**.
 
 ```
 event: release
@@ -90,7 +93,7 @@ data: {"releaseId":42,"hash":"e7add7aa...f028"}
 
 ```
 
-- `data` is a single line of compact JSON matching `event.release.json`. No `id:` or `retry:` fields are sent;
+- The `data` of a `release` event is a single line of compact JSON matching `event.release.json`. No `id:` or `retry:` fields are sent;
   the agent owns its reconnect backoff (exponential with jitter).
 - Events with an unknown `event:` name must be ignored by the agent.
 - The master treats the agent as **online** while a stream is open and updates `lastSeenAt` on open, on close,
@@ -225,6 +228,7 @@ Fixtures: `bootstrap-bundle.json` (decoded) and `bootstrap-bundle.txt` (encoded,
 | `site-private-key.txt`                                           | Fake private key for injection tests.                                           |
 | `site-config.injected.conf`                                      | `site-config.conf` with the key injected.                                       |
 | `event.release.json`                                             | `data` of an SSE `release` event.                                               |
+| `event.update.json`                                              | `data` of an SSE `update` event.                                                |
 | `events.stream.txt`                                              | Raw SSE bytes: connected comment, release event, heartbeat.                     |
 | `release.response.json`                                          | `GET /api/agent/releases/42` body.                                              |
 | `status.request.{applied,failed,rolled-back,never-applied}.json` | Status POST bodies.                                                             |

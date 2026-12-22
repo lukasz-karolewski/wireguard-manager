@@ -76,7 +76,7 @@ func (s *site) write(path, content string) {
 
 func (s *site) check(u *Updater, want string) {
 	s.t.Helper()
-	got, err := u.Check(s.t.Context())
+	got, err := u.Check(s.t.Context(), false)
 	if err != nil || got != want {
 		s.t.Fatalf("Check() = %q, %v; want %q", got, err, want)
 	}
@@ -174,7 +174,7 @@ func TestCheckRejectsBadReleases(t *testing.T) {
 			s := newSite(t)
 			tc.breakIt(s)
 			u := New(s.options(oldVersion))
-			got, err := u.Check(t.Context())
+			got, err := u.Check(t.Context(), false)
 			if got != "" || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("Check() = %q, %v; want error containing %q", got, err, tc.want)
 			}
@@ -196,6 +196,10 @@ func TestRolledBackVersionIsRetriedOnlyAfterAWhile(t *testing.T) {
 
 	u := New(s.options(oldVersion))
 	s.check(u, "")
+
+	if got, err := u.Check(t.Context(), true); err != nil || got != newVersion {
+		t.Fatalf("requested Check() = %q, %v; must not be held back", got, err)
+	}
 
 	u.state.Failed.At = time.Now().Add(-retryAfter - time.Minute)
 	s.check(u, newVersion)

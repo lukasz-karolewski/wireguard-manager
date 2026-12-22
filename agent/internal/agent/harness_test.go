@@ -43,7 +43,7 @@ type fakeMaster struct {
 	failConnects int  // respond 503 to this many upcoming SSE connects
 	silent       bool
 	connects     int
-	streams      map[int]chan protocol.ReleaseEvent
+	streams      map[int]chan protocol.Event
 	nextStream   int
 	kill         chan struct{} // closed to drop all open streams
 	statuses     []protocol.Status
@@ -55,7 +55,7 @@ func newFakeMaster(t *testing.T) *fakeMaster {
 		t:         t,
 		releases:  map[int]protocol.Release{},
 		reachable: true,
-		streams:   map[int]chan protocol.ReleaseEvent{},
+		streams:   map[int]chan protocol.Event{},
 		kill:      make(chan struct{}),
 		statusCh:  make(chan protocol.Status, 10000),
 	}
@@ -110,7 +110,7 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 	}
 	id := m.nextStream
 	m.nextStream++
-	ch := make(chan protocol.ReleaseEvent, 10)
+	ch := make(chan protocol.Event, 10)
 	m.streams[id] = ch
 	kill := m.kill
 	silent := m.silent
@@ -155,7 +155,11 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 		case <-kill:
 			return
 		case ev := <-ch:
-			send(ev)
+			if ev.Update {
+				fmt.Fprintf(w, "event: update\ndata: %s\n", fixtures.Read(m.t, "event.update.json"))
+			} else {
+				send(*ev.Release)
+			}
 			flush()
 		case <-heartbeat.C:
 			fmt.Fprint(w, ": heartbeat\n\n")
@@ -216,7 +220,16 @@ func (m *fakeMaster) Deploy(rel protocol.Release) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, ch := range m.streams {
-		ch <- protocol.ReleaseEvent{ReleaseID: rel.ReleaseID, Hash: rel.Hash}
+		ch <- protocol.Event{Release: &protocol.ReleaseEvent{ReleaseID: rel.ReleaseID, Hash: rel.Hash}}
+	}
+}
+
+// RequestUpdate asks every connected agent to update.
+func (m *fakeMaster) RequestUpdate() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ch := range m.streams {
+		ch <- protocol.Event{Update: true}
 	}
 }
 

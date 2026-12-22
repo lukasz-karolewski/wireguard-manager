@@ -45,6 +45,14 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
       router.refresh();
     },
   });
+  const { isPending: isRequestingUpdate, mutate: requestUpdate } = api.agent.requestUpdate.useMutation({
+    onError: (err) => {
+      toast.error(err.message);
+    },
+    onSuccess: () => {
+      toast.success("Update requested. If there is a newer version, it shows here within a few minutes.");
+    },
+  });
   const enrolled = enrollment !== null && enrollment.revokedAt === null;
   // Until an enrolled agent has reported once, the page shows setup steps instead of its status.
   const reportedStatus = enrolled && liveAgentStatus?.lastSeenAt ? liveAgentStatus : null;
@@ -147,7 +155,11 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
               onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
                 setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
               }}
+              onUpdate={() => {
+                requestUpdate({ siteId: data.site.id });
+              }}
               status={reportedStatus}
+              updating={isRequestingUpdate}
             />
             <AgentPeerTable peers={reportedStatus.peers} />
           </>

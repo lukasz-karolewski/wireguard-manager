@@ -75,6 +75,30 @@ describe("AgentStatusCard", () => {
     await expect(navigator.clipboard.readText()).resolves.toBe(UPGRADE_COMMAND);
   });
 
+  test("asks an online agent that can update itself to update now", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    render(<AgentStatusCard onUpdate={onUpdate} status={{ ...reported, version: "agent-v0.1.3" }} />);
+
+    await user.click(screen.getByRole("button", { name: "Update now" }));
+
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  test("can't ask an offline agent to update", () => {
+    render(<AgentStatusCard onUpdate={vi.fn()} status={{ ...reported, online: false, version: "agent-v0.1.3" }} />);
+
+    expect(screen.getByRole("button", { name: "Update now" })).toBeDisabled();
+  });
+
+  test("only offers the installer for an agent that is too old to update itself", () => {
+    render(<AgentStatusCard onUpdate={vi.fn()} status={{ ...reported, version: "agent-v0.1.2" }} />);
+
+    expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
+    expect(screen.getByText(/can't update itself yet/i)).toBeInTheDocument();
+    expect(screen.getByText(UPGRADE_COMMAND)).toBeInTheDocument();
+  });
+
   test("shows the agent's rollback timeout and saves a new one", async () => {
     const user = userEvent.setup();
     const onRollbackTimeoutChange = vi.fn();

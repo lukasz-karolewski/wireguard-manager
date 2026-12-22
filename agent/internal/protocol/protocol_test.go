@@ -19,9 +19,10 @@ import (
 
 const cred = "wga_3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
-func TestSSEReaderYieldsReleaseEventsFromFixtureStream(t *testing.T) {
+func TestSSEReaderYieldsKnownEventsFromFixtureStream(t *testing.T) {
 	stream := string(fixtures.Read(t, "events.stream.txt")) +
-		"event: something-new\ndata: {\"x\":1}\n\n"
+		"event: something-new\ndata: {\"x\":1}\n\n" +
+		"event: update\ndata: " + string(fixtures.Read(t, "event.update.json")) + "\n"
 	r := protocol.NewSSEReader(strings.NewReader(stream))
 
 	var want protocol.ReleaseEvent
@@ -32,11 +33,14 @@ func TestSSEReaderYieldsReleaseEventsFromFixtureStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ev != want {
+	if ev.Release == nil || *ev.Release != want || ev.Update {
 		t.Fatalf("event = %+v, want %+v", ev, want)
 	}
+	if ev, err := r.Next(); err != nil || !ev.Update || ev.Release != nil {
+		t.Fatalf("event = %+v, err = %v; want update (after an unknown event and a heartbeat)", ev, err)
+	}
 	if _, err := r.Next(); !errors.Is(err, io.EOF) {
-		t.Fatalf("expected EOF after unknown event and heartbeat, got %v", err)
+		t.Fatalf("expected EOF at the end, got %v", err)
 	}
 }
 
@@ -142,7 +146,7 @@ func TestClientTalksToMaster(t *testing.T) {
 	}
 	defer stream.Close()
 	ev, err := protocol.NewSSEReader(stream).Next()
-	if err != nil || ev.ReleaseID != 42 {
+	if err != nil || ev.Release == nil || ev.Release.ReleaseID != 42 {
 		t.Fatalf("event = %+v, err = %v", ev, err)
 	}
 

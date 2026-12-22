@@ -85,6 +85,8 @@ The agent updates itself. It looks for a newer release on GitHub within an hour 
 six hours, verifies the download against `SHA256SUMS`, and restarts into it. The tunnel stays up. The site needs
 outbound HTTPS to `api.github.com`, `github.com` and `release-assets.githubusercontent.com`.
 
+- **To update right away**, click **Update now** on the site page while the agent is online. If there is a newer
+  release, the version shown there changes within a few minutes; if it doesn't, `journalctl -u wg-agent` says why.
 - **Agents older than `agent-v0.1.3` can't do this yet**: upgrade them once by hand, as below.
 - **If the new version doesn't work at first**, meaning it crashes on start or can't report to wireguard-manager
   within about 5 minutes, the previous one is restored and the new one is left alone for a day.
@@ -93,7 +95,7 @@ outbound HTTPS to `api.github.com`, `github.com` and `release-assets.githubuserc
 - **Major versions** (`agent-v0.x` to `agent-v1.x`) are never installed automatically.
 - **Changes to `wg-agent.service`** are not picked up; re-run the installer on each site when a release has one.
 
-To turn automatic updates off on a site, for example to stay on a specific version, run
+To turn automatic updates off on a site, for example to stay on a specific version (**Update now** still works), run
 `sudo systemctl edit wg-agent`, add the lines below, then `sudo systemctl restart wg-agent`:
 
 ```ini

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { announceRelease, closeSiteStreams, HEARTBEAT_INTERVAL_MS } from "~/server/agent/events";
+import { announceRelease, announceUpdate, closeSiteStreams, HEARTBEAT_INTERVAL_MS } from "~/server/agent/events";
 import { errorResponseSchema, releaseEventSchema } from "~/server/agent/protocol";
 import type { FakeAgentWorld } from "~/server/agent/testing/fake-db";
 import { readFixture, readJsonFixture } from "~/server/agent/testing/fixtures";
@@ -122,6 +122,17 @@ describe("GET /api/agent/events", () => {
     await settle();
 
     expect(stream.text()).toBe(before + releaseFrame(NEW_RELEASE));
+  });
+
+  test("pushes an update request to the site's agent, and reports when nobody is connected", async () => {
+    const stream = await connect();
+    const before = stream.text();
+
+    expect(announceUpdate(1)).toBe(true);
+    expect(announceUpdate(2)).toBe(false);
+    await settle();
+
+    expect(stream.text()).toBe(`${before}event: update\ndata: ${readFixture("event.update.json").trim()}\n\n`);
   });
 
   test("never follows a Deploy pushed while connecting with the older current release", async () => {

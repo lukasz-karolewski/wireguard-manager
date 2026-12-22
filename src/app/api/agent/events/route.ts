@@ -18,9 +18,11 @@ const encoder = new TextEncoder();
 const releaseFrame = (release: ReleaseEvent) =>
   `event: release\ndata: ${JSON.stringify(release, ["releaseId", "hash"])}\n\n`;
 
+const UPDATE_FRAME = "event: update\ndata: {}\n\n";
+
 /**
  * `GET /api/agent/events` — SSE stream to a site's agent: the current desired release on connect, a new one on
- * every Deploy, a heartbeat comment, and the agent counts as connected while any of its streams is open.
+ * every Deploy, a request to update itself, a heartbeat comment, and the agent counts as connected while any of its streams is open.
  */
 export async function GET(request: Request) {
   const auth = await authenticateAgent(request);
@@ -47,6 +49,7 @@ export async function GET(request: Request) {
 
       const unsubscribe = subscribeToSite(siteId, (event: AgentStreamEvent) => {
         if (event.type === "release") sendRelease(event.release);
+        else if (event.type === "update") send(UPDATE_FRAME);
         else stop();
       });
       const heartbeat = setInterval(() => send(": heartbeat\n\n"), HEARTBEAT_INTERVAL_MS);

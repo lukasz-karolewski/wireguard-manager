@@ -2,13 +2,13 @@ import { EventEmitter } from "node:events";
 import type { ReleaseEvent } from "./protocol";
 
 /**
- * In-process fan-out from mutations (Deploy, revoke, rotate) to the site agents' open SSE streams
+ * In-process fan-out from mutations (Deploy, update, revoke, rotate) to the site agents' open SSE streams
  * (`GET /api/agent/events`). No external broker: the master is a single Node process.
  */
 /** Comment line sent on every open stream about every 25 s so the agent can tell a live stream from a dead one. */
 export const HEARTBEAT_INTERVAL_MS = 25_000;
 
-export type AgentStreamEvent = { release: ReleaseEvent; type: "release" } | { type: "close" };
+export type AgentStreamEvent = { release: ReleaseEvent; type: "release" } | { type: "close" } | { type: "update" };
 export type AgentStreamListener = (event: AgentStreamEvent) => void;
 
 interface AgentStreamHub {
@@ -37,6 +37,11 @@ export function subscribeToSite(siteId: number, listener: AgentStreamListener): 
 /** Pushes a new desired release (a Deploy) to every open stream of the site. */
 export function announceRelease(siteId: number, release: ReleaseEvent): void {
   hub().emitter.emit(channel(siteId), { release, type: "release" } satisfies AgentStreamEvent);
+}
+
+/** Asks the site's agent to look for a new agent version now. False when it has no open stream to receive it. */
+export function announceUpdate(siteId: number): boolean {
+  return hub().emitter.emit(channel(siteId), { type: "update" } satisfies AgentStreamEvent);
 }
 
 /** Ends every open stream of the site, e.g. after its credential was revoked or rotated. */

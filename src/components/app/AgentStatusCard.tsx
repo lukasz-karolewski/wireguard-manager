@@ -2,6 +2,7 @@
 
 import { type FC, type ReactNode, useId } from "react";
 
+import { canSelfUpdate } from "~/lib/agent-version";
 import { cn } from "~/lib/cn";
 import { ROLLBACK_TIMEOUT_SECONDS } from "~/server/agent/protocol";
 import type { RouterOutputs } from "~/trpc/shared";
@@ -34,14 +35,25 @@ interface Props {
   actions?: ReactNode;
   /** Saves a new rollback timeout (seconds); without it the timeout is shown read-only. */
   onRollbackTimeoutChange?: (seconds: number) => void;
+  /** Asks the agent to update itself now; without it the button is not offered. */
+  onUpdate?: () => void;
   status: NonNullable<RouterOutputs["agent"]["getStatus"]>;
+  /** An update request is being sent. */
+  updating?: boolean;
 }
 
 /**
- * Liveness, version, last apply outcome and drift of a site's agent, its rollback timeout, and the command to
- * upgrade it.
+ * Liveness, version, last apply outcome and drift of a site's agent, its rollback timeout, and the ways to
+ * upgrade it: a button once the agent can update itself, and the installer command.
  */
-export const AgentStatusCard: FC<Props> = ({ actions, onRollbackTimeoutChange, status }) => {
+export const AgentStatusCard: FC<Props> = ({
+  actions,
+  onRollbackTimeoutChange,
+  onUpdate,
+  status,
+  updating = false,
+}) => {
+  const selfUpdating = canSelfUpdate(status.version);
   const headingId = useId();
 
   return (
@@ -85,8 +97,22 @@ export const AgentStatusCard: FC<Props> = ({ actions, onRollbackTimeoutChange, s
         <RollbackTimeoutForm onSave={onRollbackTimeoutChange} seconds={status.rollbackTimeoutSeconds} />
 
         <div className="flex flex-col gap-1.5">
+          {selfUpdating && onUpdate ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button disabled={!status.online || updating} onClick={onUpdate} size="sm" variant="secondary">
+                Update now
+              </Button>
+              <span className="text-caption text-ink-muted">
+                {status.online
+                  ? "Installs the newest agent release, if there is one."
+                  : "Available when the agent is online."}
+              </span>
+            </div>
+          ) : null}
           <span className="text-caption text-ink-muted">
-            The agent updates itself. To upgrade it now, or if it is older than agent-v0.1.3, run this on the site
+            {selfUpdating
+              ? "Or upgrade by hand (run on the site)"
+              : "This agent can't update itself yet. Upgrade it once by hand (run on the site)"}
           </span>
           <CopyableCommand command={AGENT_UPGRADE_COMMAND} copyLabel="Copy upgrade command" />
         </div>

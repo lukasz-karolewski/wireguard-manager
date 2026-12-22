@@ -22,10 +22,14 @@ type fakeUpdater struct {
 
 func (u *fakeUpdater) record(call string) { u.calls = append(u.calls, call) }
 
-func (u *fakeUpdater) Check(context.Context) (string, error) {
+func (u *fakeUpdater) Check(_ context.Context, retryFailed bool) (string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.record("check")
+	if retryFailed {
+		u.record("requested check")
+	} else {
+		u.record("check")
+	}
 	return u.available, nil
 }
 
@@ -117,6 +121,33 @@ func TestNoUpdateChecksWhenAutoUpdateIsOff(t *testing.T) {
 	if u.called("check") {
 		t.Fatal("checked for updates with auto-update off")
 	}
+}
+
+func TestUpdatesWhenTheMasterAsksEvenWithAutoUpdateOff(t *testing.T) {
+	m, sys := newEnv(t)
+	u := &fakeUpdater{available: "agent-v0.2.0"}
+	env := startAgent(t, m, sys, envOptions{updater: u})
+	m.WaitStatus(anyStatus)
+	m.RequestUpdate()
+
+	if err := env.waitExit(t); !errors.Is(err, agent.ErrRestart) {
+		t.Fatalf("Run returned %v, want ErrRestart", err)
+	}
+	if !u.called("requested check") || !u.called("install agent-v0.2.0") {
+		t.Fatalf("calls = %v", u.calls)
+	}
+}
+
+func TestUpdateRequestWithNothingNewKeepsRunning(t *testing.T) {
+	m, sys := newEnv(t)
+	u := &fakeUpdater{}
+	startAgent(t, m, sys, envOptions{updater: u})
+	m.WaitStatus(anyStatus)
+	m.RequestUpdate()
+
+	eventually(t, "the requested check", func() bool { return u.called("requested check") })
+	m.Deploy(fixtureRelease(t))
+	m.WaitStatus(appliedRelease(42))
 }
 
 // Auto-update is off here: switching it off must not strand an installed update.

@@ -17,6 +17,7 @@ vi.mock("~/trpc/react", () => {
     api: {
       agent: {
         getStatus: { useQuery: getStatusQuery },
+        requestUpdate: { useMutation },
         revoke: { useMutation },
         setRollbackTimeout: { useMutation },
       },

@@ -12,7 +12,11 @@ so sites fall behind quickly. A site is often remote, and a broken agent there n
 ## Decision
 
 - **The agent pulls.** It asks GitHub for the latest release, within an hour of starting and then about every six
-  hours, at random times so that sites don't all update at once. The master is not involved.
+  hours, at random times so that sites don't all update at once.
+- **An admin can ask for it now.** "Update now" on the site page sends an `update` event over the agent's open
+  stream. The agent then makes the same check, with the same verification and rollback. The master doesn't choose
+  the version or serve the binary. The request also works with automatic updates off, and retries a version that
+  was rolled back recently, because someone explicitly asked.
 - **It only moves forward, within a major version.** A breaking agent change gets a new major version, which has
   to be installed by hand. Agents can therefore be newer than the master and must keep working with older ones.
 - **Downloads are checked** against the release's `SHA256SUMS`, and the binary must run on the site and report the
@@ -28,7 +32,7 @@ so sites fall behind quickly. A site is often remote, and a broken agent there n
     allows an unconfirmed version three starts. Starts are counted because a Raspberry Pi has no reliable clock
     at boot.
 - **A version that was rolled back is retried after a day**, because the cause may have been the master being down.
-- **It is on by default** and can be turned off per site with `WG_AGENT_AUTO_UPDATE=off` in a systemd drop-in,
+- **Scheduled updates are on by default** and can be turned off per site with `WG_AGENT_AUTO_UPDATE=off` in a systemd drop-in,
   which survives upgrades and re-enrollment.
 
 ## Consequences
@@ -41,4 +45,5 @@ so sites fall behind quickly. A site is often remote, and a broken agent there n
   apply) is not rolled back: it is replaced by the next release if it stays up long enough to check, and otherwise
   needs the installer.
 - Only the binary is updated. Changes to `wg-agent.service` still need the installer.
-- A rollback is visible in the site's journal and as an unchanged version in the UI, not as an error there.
+- A rollback is visible in the site's journal and as an unchanged version in the UI, not as an error there. The same goes for an "Update now" that found nothing
+  newer or failed.

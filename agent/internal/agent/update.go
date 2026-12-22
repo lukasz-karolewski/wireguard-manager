@@ -11,7 +11,8 @@ import (
 // update.Updater; tests use a fake.
 type Updater interface {
 	// Check looks for a newer version and downloads it; "" means there is none. It may take minutes.
-	Check(ctx context.Context) (string, error)
+	// retryFailed also accepts a version that was rolled back recently.
+	Check(ctx context.Context, retryFailed bool) (string, error)
 	// Install puts the downloaded version in place, to run after a restart.
 	Install(version string) error
 	// Pending reports whether the running version still has to be confirmed.
@@ -35,8 +36,19 @@ func (a *Agent) startUpdates(ctx context.Context) {
 		a.updateDeadline = time.Now().Add(a.updateConfirmTimeout)
 		go a.superviseUpdate(ctx)
 	}
-	if a.autoUpdate {
-		go a.checkForUpdates(ctx)
+	go a.checkForUpdates(ctx)
+}
+
+// requestUpdate looks for an update now, because the master asked for it.
+func (a *Agent) requestUpdate() {
+	if a.updater == nil {
+		a.log.Warn("the master asked for an agent update, but this agent can't update itself")
+		return
+	}
+	a.log.Info("the master asked for an agent update")
+	select {
+	case a.updateRequests <- struct{}{}:
+	default: // one is already waiting
 	}
 }
 
@@ -67,20 +79,31 @@ func (a *Agent) extendUpdateDeadline(d time.Duration) {
 	}
 }
 
-// checkForUpdates hands every downloaded version to the session loop, so it is
+// checkForUpdates looks for updates on schedule (with autoUpdate) and whenever
+// the master asks. It hands every downloaded version to the session loop, so it is
 // only installed while the agent is connected and not in the middle of an apply.
 func (a *Agent) checkForUpdates(ctx context.Context) {
 	// Random, so that sites don't all update (or hit GitHub) at the same moment.
 	delay := rand.N(min(time.Hour, a.updateInterval))
 	for {
+		var scheduled <-chan time.Time // never fires without autoUpdate
+		if a.autoUpdate {
+			scheduled = time.After(delay)
+		}
+		requested := false
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(delay):
+		case <-scheduled:
+		case <-a.updateRequests:
+			requested = true
 		}
-		version, err := a.updater.Check(ctx)
+		version, err := a.updater.Check(ctx, requested)
 		if err != nil {
 			a.log.Warn("agent update check failed", "err", err)
+		}
+		if requested && err == nil && version == "" {
+			a.log.Info("no agent update to install", "version", a.version)
 		}
 		if version != "" {
 			select {

@@ -2,9 +2,10 @@ import "server-only";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { canSelfUpdate } from "~/lib/agent-version";
 import { applyResultSchema, releaseStatusSchema } from "~/lib/release-status";
 import { generateCredential, hashCredential } from "~/server/agent/credential";
-import { closeSiteStreams } from "~/server/agent/events";
+import { announceUpdate, closeSiteStreams } from "~/server/agent/events";
 import {
   type BootstrapBundle,
   encodeBootstrapBundle,
@@ -179,6 +180,36 @@ export const agentRouter = createTRPCRouter({
       rollbackTimeoutSeconds: agent.rollbackTimeoutSeconds,
       version: agent.version,
     };
+  }),
+
+  /**
+   * Asks a site's agent to install the newest agent release now instead of at its next scheduled check. Only an
+   * online agent can be asked; the outcome shows as the version it reports afterwards.
+   */
+  requestUpdate: protectedProcedure.input(siteInput).mutation(async ({ ctx, input }) => {
+    const agent = await getEnrolledAgent(ctx, input.siteId);
+    if (!canSelfUpdate(agent.version)) {
+      throw new TRPCError({
+        code: "PRECONDITION_FAILED",
+        message: "This agent version can't update itself. Run the installer on the site.",
+      });
+    }
+    return ctx.db.$transaction(async (tx) => {
+      await recordSiteAudit(tx, {
+        actionType: ActionType.UPDATE_AGENT,
+        data: { fromVersion: agent.version },
+        siteId: input.siteId,
+        userId: ctx.session.user.id!,
+      });
+      // Last, so a request that reached nobody leaves no audit entry.
+      if (!announceUpdate(input.siteId)) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "The agent is offline. Try again once it is online.",
+        });
+      }
+      return { requested: true };
+    });
   }),
 
   /** Cuts a site's agent off: its credential stops authenticating until the site is re-enrolled or rotated. */

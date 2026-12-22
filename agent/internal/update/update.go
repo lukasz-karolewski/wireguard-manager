@@ -185,8 +185,9 @@ func (u *Updater) Pending() bool {
 }
 
 // Check looks for a newer release and stages its verified binary for Install.
-// It returns the staged version, or "" when there is nothing to update to.
-func (u *Updater) Check(ctx context.Context) (string, error) {
+// It returns the staged version, or "" when there is nothing to update to. A
+// recently rolled back version is skipped unless retryFailed is set.
+func (u *Updater) Check(ctx context.Context, retryFailed bool) (string, error) {
 	current, ok := parseVersion(u.version)
 	if !ok || u.Pending() {
 		return "", nil
@@ -208,7 +209,7 @@ func (u *Updater) Check(ctx context.Context) (string, error) {
 		}
 		return "", nil
 	}
-	if u.recentlyFailed(tag) {
+	if !retryFailed && u.recentlyFailed(tag) {
 		u.log.Info("not retrying an agent version that was rolled back recently", "version", tag)
 		return "", nil
 	}

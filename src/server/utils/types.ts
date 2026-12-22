@@ -6,6 +6,7 @@ export enum ActionType {
   REVOKE = "revoke",
   ROTATE_CREDENTIAL = "rotate_credential",
   UPDATE = "update",
+  UPDATE_AGENT = "update_agent",
 }
 
 export enum ClientConfigType {
