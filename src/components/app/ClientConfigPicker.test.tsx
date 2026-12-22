@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { RouterOutputs } from "~/trpc/shared";
-import { downloadAllConfigsForSite } from "~/utils";
+import { downloadConfigBundle } from "~/utils";
 import { ClientConfigPicker } from "./ClientConfigPicker";
 
-vi.mock("~/utils", () => ({ downloadAllConfigsForSite: vi.fn() }));
+vi.mock("~/utils", () => ({ downloadConfigBundle: vi.fn() }));
 
 type Configs = RouterOutputs["client"]["get"]["configs"];
 
@@ -30,6 +30,7 @@ const dnsChoices = () =>
     .map((option) => option.textContent);
 
 afterEach(() => {
+  vi.clearAllMocks();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -100,13 +101,29 @@ describe("ClientConfigPicker", () => {
     },
   );
 
-  test("downloads every variant for the chosen site as a zip", async () => {
+  test("downloads the chosen site's bundle", async () => {
     const user = userEvent.setup();
     render(<ClientConfigPicker clientId={7} configs={configs} />);
 
     await user.selectOptions(select(/connect through/i), "1");
-    await user.click(screen.getByRole("button", { name: /all variants/i }));
+    await user.click(screen.getByRole("button", { name: "Cabin (.zip)" }));
 
-    expect(downloadAllConfigsForSite).toHaveBeenCalledWith(7, 1);
+    expect(downloadConfigBundle).toHaveBeenCalledExactlyOnceWith(7, 1);
+  });
+
+  test("downloads the bundle for all sites without a site id", async () => {
+    const user = userEvent.setup();
+    render(<ClientConfigPicker clientId={7} configs={configs} />);
+
+    await user.click(screen.getByRole("button", { name: "All 2 sites (.zip)" }));
+
+    expect(downloadConfigBundle).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
+  test("offers no all-sites bundle when there is only one site", () => {
+    render(<ClientConfigPicker clientId={7} configs={[entry(1, "Cabin", BASIC)]} />);
+
+    expect(screen.getByRole("button", { name: "Cabin (.zip)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^All .* sites/ })).not.toBeInTheDocument();
   });
 });

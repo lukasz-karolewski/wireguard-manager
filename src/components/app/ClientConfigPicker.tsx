@@ -7,7 +7,7 @@ import { toast } from "react-hot-toast";
 
 import { ClientConfigType } from "~/server/utils/types";
 import type { RouterOutputs } from "~/trpc/shared";
-import { downloadAllConfigsForSite } from "~/utils";
+import { downloadConfigBundle } from "~/utils";
 import { Button } from "../ui/button";
 import FormField from "../ui/form-field";
 import { Select } from "../ui/select";
@@ -110,15 +110,6 @@ export const ClientConfigPicker: FC<Props> = ({ clientId, configs }) => {
           </Button>
           <Button
             onClick={() => {
-              void downloadAllConfigsForSite(clientId, selected.site.id);
-            }}
-            title={`Every traffic and DNS variant for ${selected.site.name}`}
-            variant="secondary"
-          >
-            Download all variants (.zip)
-          </Button>
-          <Button
-            onClick={() => {
               void navigator.clipboard.writeText(config);
               toast.success("Copied to clipboard");
             }}
@@ -126,6 +117,31 @@ export const ClientConfigPicker: FC<Props> = ({ clientId, configs }) => {
           >
             Copy config
           </Button>
+        </div>
+        <div className="flex flex-col gap-2">
+          <p className="text-ink-muted text-label">Or get every traffic and DNS variant in one zip</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => {
+                void downloadConfigBundle(clientId, selected.site.id);
+              }}
+              variant="secondary"
+            >
+              <ArrowDownTrayIcon />
+              {selected.site.name} (.zip)
+            </Button>
+            {configs.length > 1 ? (
+              <Button
+                onClick={() => {
+                  void downloadConfigBundle(clientId);
+                }}
+                variant="secondary"
+              >
+                <ArrowDownTrayIcon />
+                All {configs.length} sites (.zip)
+              </Button>
+            ) : null}
+          </div>
         </div>
         <details>
           <summary className="cursor-pointer font-medium text-ink-muted text-label hover:text-ink">
