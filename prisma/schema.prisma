@@ -157,6 +157,8 @@ model Agent {
   peerStatus       Json?
 
   rollbackTimeoutSeconds Int       @default(90)
+  // Whether the agent installs new agent releases on its own schedule
+  autoUpdate             Boolean   @default(false)
   enrolledAt             DateTime  @default(now())
   revokedAt              DateTime?
 }

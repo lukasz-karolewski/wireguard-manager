@@ -39,10 +39,12 @@ type fakeMaster struct {
 	desired      int
 	reachable    bool
 	unauthorized bool
-	failConnects int // respond 503 to this many upcoming SSE connects
+	rejectStatus bool // respond 400 to status posts
+	failConnects int  // respond 503 to this many upcoming SSE connects
 	silent       bool
+	autoUpdate   bool // sent as the site's settings on connect
 	connects     int
-	streams      map[int]chan protocol.ReleaseEvent
+	streams      map[int]chan protocol.Event
 	nextStream   int
 	kill         chan struct{} // closed to drop all open streams
 	statuses     []protocol.Status
@@ -54,7 +56,7 @@ func newFakeMaster(t *testing.T) *fakeMaster {
 		t:         t,
 		releases:  map[int]protocol.Release{},
 		reachable: true,
-		streams:   map[int]chan protocol.ReleaseEvent{},
+		streams:   map[int]chan protocol.Event{},
 		kill:      make(chan struct{}),
 		statusCh:  make(chan protocol.Status, 10000),
 	}
@@ -109,10 +111,10 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 	}
 	id := m.nextStream
 	m.nextStream++
-	ch := make(chan protocol.ReleaseEvent, 10)
+	ch := make(chan protocol.Event, 10)
 	m.streams[id] = ch
 	kill := m.kill
-	silent := m.silent
+	silent, autoUpdate := m.silent, m.autoUpdate
 	var initial *protocol.ReleaseEvent
 	if rel, ok := m.releases[m.desired]; ok {
 		initial = &protocol.ReleaseEvent{ReleaseID: rel.ReleaseID, Hash: rel.Hash}
@@ -137,12 +139,23 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Fprint(w, ": connected\n\n")
-	send := func(ev protocol.ReleaseEvent) {
-		b, _ := json.Marshal(ev)
-		fmt.Fprintf(w, "event: release\ndata: %s\n\n", b)
+	send := func(ev protocol.Event) {
+		var name string
+		var data any
+		switch {
+		case ev.Settings != nil:
+			name, data = "settings", ev.Settings
+		case ev.Update:
+			name, data = "update", json.RawMessage(fixtures.Read(m.t, "event.update.json"))
+		default:
+			name, data = "release", ev.Release
+		}
+		b, _ := json.Marshal(data)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b)
 	}
+	send(protocol.Event{Settings: &protocol.SettingsEvent{AutoUpdate: autoUpdate}})
 	if initial != nil {
-		send(*initial)
+		send(protocol.Event{Release: initial})
 	}
 	flush()
 	heartbeat := time.NewTicker(20 * time.Millisecond)
@@ -185,8 +198,15 @@ func (m *fakeMaster) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.mu.Lock()
-	m.statuses = append(m.statuses, s)
+	reject := m.rejectStatus
+	if !reject {
+		m.statuses = append(m.statuses, s)
+	}
 	m.mu.Unlock()
+	if reject {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	select {
 	case m.statusCh <- s:
 	default:
@@ -208,7 +228,26 @@ func (m *fakeMaster) Deploy(rel protocol.Release) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, ch := range m.streams {
-		ch <- protocol.ReleaseEvent{ReleaseID: rel.ReleaseID, Hash: rel.Hash}
+		ch <- protocol.Event{Release: &protocol.ReleaseEvent{ReleaseID: rel.ReleaseID, Hash: rel.Hash}}
+	}
+}
+
+// SetAutoUpdate changes the site's setting and pushes it to every open stream.
+func (m *fakeMaster) SetAutoUpdate(on bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.autoUpdate = on
+	for _, ch := range m.streams {
+		ch <- protocol.Event{Settings: &protocol.SettingsEvent{AutoUpdate: on}}
+	}
+}
+
+// RequestUpdate asks every connected agent to update.
+func (m *fakeMaster) RequestUpdate() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ch := range m.streams {
+		ch <- protocol.Event{Update: true}
 	}
 }
 
@@ -340,12 +379,16 @@ type testEnv struct {
 	master *fakeMaster
 	sys    *fakeSystem
 	cancel context.CancelFunc
-	done   chan error
+	done   chan error // receives Run's result once
 }
 
 type envOptions struct {
 	rollbackTimeout time.Duration
 	idleTimeout     time.Duration
+
+	updater              agent.Updater
+	updateConfirmTimeout time.Duration
+	exit                 func(int)
 }
 
 // newEnv prepares a site as `wg-agent enroll` leaves it: private key in
@@ -382,6 +425,11 @@ func startAgent(t *testing.T, m *fakeMaster, sys *fakeSystem, o envOptions) *tes
 		IdleTimeout:     o.idleTimeout,
 		StatusInterval:  100 * time.Millisecond,
 		RollbackTimeout: o.rollbackTimeout,
+
+		Updater:              o.updater,
+		UpdateInterval:       20 * time.Millisecond,
+		UpdateConfirmTimeout: o.updateConfirmTimeout,
+		Exit:                 o.exit,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	env := &testEnv{master: m, sys: sys, cancel: cancel, done: make(chan error, 1)}
@@ -396,6 +444,19 @@ func (e *testEnv) stop() {
 	case <-e.done:
 	case <-time.After(5 * time.Second):
 		panic("agent did not stop")
+	}
+}
+
+// waitExit returns what Run returned by itself.
+func (e *testEnv) waitExit(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-e.done:
+		e.done <- err // for stop
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not exit")
+		return nil
 	}
 }
 

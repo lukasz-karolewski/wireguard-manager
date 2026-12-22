@@ -8,6 +8,20 @@ type ReleaseEvent struct {
 	Hash      string `json:"hash"`
 }
 
+// Event is one SSE event the agent acts on; exactly one field is set.
+type Event struct {
+	Release  *ReleaseEvent
+	Settings *SettingsEvent
+	// Update: look for a new agent version now.
+	Update bool
+}
+
+// SettingsEvent is the data of an SSE `settings` event.
+type SettingsEvent struct {
+	// AutoUpdate: install new agent versions without being asked.
+	AutoUpdate bool `json:"autoUpdate"`
+}
+
 // Release is the body of GET /api/agent/releases/:id.
 type Release struct {
 	ReleaseID     int    `json:"releaseId"`

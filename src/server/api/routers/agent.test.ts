@@ -333,6 +333,7 @@ describe("getStatus", () => {
   const reportedAgent = {
     appliedHash: "a".repeat(64),
     appliedReleaseId: 41,
+    autoUpdate: true,
     connected: true,
     credentialHash: hashCredential("wga_secret"),
     driftDetected: true,
@@ -386,6 +387,7 @@ describe("getStatus", () => {
 
     expect(status).toMatchObject({
       appliedReleaseId: 41,
+      autoUpdate: true,
       drift: true,
       enrolledAt: new Date("2026-12-01T00:00:00Z"),
       lastApply: {
@@ -510,6 +512,62 @@ async function streamEventsDuring(siteId: number, action: () => Promise<unknown>
   }
   return events;
 }
+
+describe("setAutoUpdate", () => {
+  test("stores the setting, records it and pushes it to the agent", async () => {
+    const db = createDb({ agent: { autoUpdate: false, siteId: 1 } });
+
+    const events = await streamEventsDuring(1, () => createCaller(db).setAutoUpdate({ autoUpdate: true, siteId: 1 }));
+
+    expect(events).toEqual([{ settings: { autoUpdate: true }, type: "settings" }]);
+    expect(db.agent.update).toHaveBeenCalledWith({ data: { autoUpdate: true }, where: { siteId: 1 } });
+    expect(db.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ actionType: ActionType.UPDATE, changedModel: "site", changedModelId: 1 }),
+    });
+  });
+
+  test("fails for a site with no enrolled agent", async () => {
+    const db = createDb({ agent: null });
+
+    await expect(createCaller(db).setAutoUpdate({ autoUpdate: true, siteId: 1 })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expectNoWrites(db);
+  });
+});
+
+describe("requestUpdate", () => {
+  const updatable = { connected: true, revokedAt: null, siteId: 1, version: "agent-v0.1.3" };
+
+  test("asks the site's agent to update and records it", async () => {
+    const db = createDb({ agent: updatable });
+
+    const events = await streamEventsDuring(1, () => createCaller(db).requestUpdate({ siteId: 1 }));
+
+    expect(events).toEqual([{ type: "update" }]);
+    expect(db.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ actionType: ActionType.UPDATE_AGENT, changedModel: "site", changedModelId: 1 }),
+    });
+  });
+
+  test("fails while the agent is offline", async () => {
+    await expect(createCaller(createDb({ agent: updatable })).requestUpdate({ siteId: 1 })).rejects.toThrow(/offline/);
+  });
+
+  test("fails for an agent that is too old to update itself", async () => {
+    const caller = createCaller(createDb({ agent: { ...updatable, version: "agent-v0.1.2" } }));
+
+    const events = await streamEventsDuring(1, () =>
+      expect(caller.requestUpdate({ siteId: 1 })).rejects.toThrow(/installer/),
+    );
+
+    expect(events).toEqual([]);
+  });
+
+  test("fails for a site without an agent", async () => {
+    await expect(createCaller(createDb()).requestUpdate({ siteId: 1 })).rejects.toThrow(/no enrolled agent/);
+  });
+});
 
 describe("closing a site's open agent streams", () => {
   test("revoke closes the site's streams so the revoked credential keeps no live connection", async () => {

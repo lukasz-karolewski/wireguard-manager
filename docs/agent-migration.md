@@ -81,14 +81,33 @@ spoke's tunnel, then Deploy it).
 
 ## Upgrading the agent
 
-Re-run the installer without key options on an enrolled site:
+The agent can update itself from this repository's GitHub releases. It verifies the download against `SHA256SUMS`
+and restarts into it. The tunnel stays up. The site needs outbound HTTPS to `api.github.com`, `github.com` and
+`release-assets.githubusercontent.com`. There are two ways, both on the site page:
+
+- **Update now** makes an online agent look for a newer release right away. If there is one, the version shown there
+  changes within a few minutes; if it doesn't, `journalctl -u wg-agent` says why.
+- **Update automatically** makes the agent look for one within an hour and then about every six hours. It is off by
+  default. Leave it off to stay on a specific version.
+
+Some limits:
+
+- **Agents older than `agent-v0.1.3` can't do this yet**: upgrade them once by hand, as below.
+- **If the new version doesn't work at first**, meaning it crashes on start or can't report to wireguard-manager
+  within about 5 minutes, the previous one is restored and the new one is left alone for a day.
+  `journalctl -u wg-agent` shows why. The site page shows the version that is running. A version that has reported
+  for about a minute is kept, so a problem that only appears later needs a new release or the installer.
+- **Major versions** (`agent-v0.x` to `agent-v1.x`) are never installed automatically.
+- **Changes to `wg-agent.service`** are not picked up; re-run the installer on each site when a release has one.
+
+To upgrade by hand, re-run the installer without key options on an enrolled site:
 
 ```sh
 curl -fsSL https://github.com/lukasz-karolewski/wireguard-manager/releases/latest/download/install.sh | sudo bash
 ```
 
 It replaces the binary and unit, restarts `wg-agent.service`, and keeps keys and configuration. To install a
-specific version, set `WG_AGENT_VERSION=agent-v1.2.3` (pass it through `sudo`, e.g.
+specific version, make sure **Update automatically** is off and set `WG_AGENT_VERSION=agent-v1.2.3` (pass it through `sudo`, e.g.
 `... | sudo WG_AGENT_VERSION=agent-v1.2.3 bash`).
 
 ## Recovery
@@ -132,6 +151,9 @@ Agent binaries are published as GitHub releases by `.github/workflows/agent.yaml
   publishes the release in the same run. Pushes that don't touch `agent/` publish nothing.
 - **By hand**, by pushing a tag matching `agent-v*` (e.g. `agent-v0.2.0` for a minor or major bump); the next
   automatic release continues from it.
+
+Publishing a release rolls it out to the sites with **Update automatically** on, within hours, unless it is a new
+major version. To hold a release back, mark it as a pre-release on GitHub; sites that already installed it keep it.
 
 Each release carries `wg-agent-linux-amd64`,
 `wg-agent-linux-arm64`, `wg-agent-linux-arm` (GOARM=6, for 32-bit ARM), `wg-agent.service`, `install.sh` and `SHA256SUMS` (covering the binaries and the unit;

@@ -4,23 +4,30 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
 
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/agent"
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/config"
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/enroll"
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/system"
+	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/update"
 )
 
 // version is set at build time: -ldflags "-X main.version=0.1.0".
 var version = "dev"
+
+// updateGuardCommand is run by wg-agent.service, from wg-agent.prev.
+const updateGuardCommand = "update-guard"
 
 type command struct {
 	summary string
@@ -34,6 +41,8 @@ var commands = map[string]command{
 	"pubkey":  {"print the site public key", pubkeyCmd},
 	"run":     {"connect to the master and keep this site's WireGuard config in sync", runCmd},
 	"version": {"print the agent version", versionCmd},
+
+	updateGuardCommand: {"restore the previous agent if an update keeps failing (run by systemd)", updateGuardCmd},
 }
 
 func main() {
@@ -69,7 +78,7 @@ func usage(out io.Writer) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		fmt.Fprintf(out, "  %-8s %s\n", n, commands[n].summary)
+		fmt.Fprintf(out, "  %-12s %s\n", n, commands[n].summary)
 	}
 }
 
@@ -85,8 +94,35 @@ func runCmd(ctx context.Context, args []string, out io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	log := newLogger(out)
+	cfg, err := config.Load(*dir)
+	if err != nil {
+		log.Error("cannot load configuration; enroll this site first", "dir", *dir, "err", err)
+		return 1
+	}
+	log.Info("starting wg-agent", "version", version, "endpoint", cfg.AgentEndpoint, "interface", cfg.InterfaceName)
+	opts := agent.Options{Config: cfg, System: system.OS{}, Version: version, Logger: log}
+	if exe, err := executable(); err != nil {
+		log.Error("cannot locate the agent binary; the agent can't update itself", "err", err)
+	} else {
+		opts.Updater = update.New(update.Options{Exe: exe, Dir: *dir, Version: version, Logger: log})
+	}
+	err = agent.New(opts).Run(ctx)
+	if errors.Is(err, agent.ErrRestart) {
+		log.Info("restarting into the installed agent version")
+		return 0 // systemd starts it again (Restart=always)
+	}
+	if err != nil {
+		log.Error("agent stopped", "err", err)
+		return 1
+	}
+	log.Info("wg-agent stopped")
+	return 0
+}
+
+func newLogger(out io.Writer) *slog.Logger {
 	// journald timestamps lines itself.
-	log := slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{
+	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{
 		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
 			if len(groups) == 0 && a.Key == slog.TimeKey {
 				return slog.Attr{}
@@ -94,18 +130,36 @@ func runCmd(ctx context.Context, args []string, out io.Writer) int {
 			return a
 		},
 	}))
-	cfg, err := config.Load(*dir)
+}
+
+// executable is the path of the installed binary, with symlinks resolved.
+func executable() (string, error) {
+	exe, err := os.Executable()
 	if err != nil {
-		log.Error("cannot load configuration; enroll this site first", "dir", *dir, "err", err)
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}
+
+func updateGuardCmd(_ context.Context, args []string, out io.Writer) int {
+	fs := flag.NewFlagSet(updateGuardCommand, flag.ContinueOnError)
+	fs.SetOutput(out)
+	dir := fs.String("config-dir", config.DefaultDir, "agent configuration directory")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	log := newLogger(out)
+	exe, err := executable()
+	if err == nil {
+		// The guard runs from wg-agent.prev and looks after the binary next to it.
+		err = update.Guard(update.Options{
+			Exe: strings.TrimSuffix(exe, update.PreviousSuffix), Dir: *dir, Version: version, Logger: log,
+		})
+	}
+	if err != nil {
+		log.Error("update guard failed", "err", err)
 		return 1
 	}
-	log.Info("starting wg-agent", "version", version, "endpoint", cfg.AgentEndpoint, "interface", cfg.InterfaceName)
-	a := agent.New(agent.Options{Config: cfg, System: system.OS{}, Version: version, Logger: log})
-	if err := a.Run(ctx); err != nil {
-		log.Error("agent stopped", "err", err)
-		return 1
-	}
-	log.Info("wg-agent stopped")
 	return 0
 }
 

@@ -17,7 +17,9 @@ vi.mock("~/trpc/react", () => {
     api: {
       agent: {
         getStatus: { useQuery: getStatusQuery },
+        requestUpdate: { useMutation },
         revoke: { useMutation },
+        setAutoUpdate: { useMutation },
         setRollbackTimeout: { useMutation },
       },
       site: { deploy: { useMutation }, setAsDefault: { useMutation } },
@@ -41,6 +43,7 @@ const data = {
 
 const status: RouterOutputs["agent"]["getStatus"] = {
   appliedReleaseId: 41,
+  autoUpdate: false,
   drift: false,
   enrolledAt: new Date("2026-12-01T00:00:00Z"),
   lastApply: { at: new Date("2026-12-11T11:00:00Z"), error: null, status: "applied" },

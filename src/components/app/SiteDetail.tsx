@@ -32,7 +32,7 @@ const AGENT_STATUS_POLL_MS = 5000;
 
 export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus, data, enrollment, releases }) => {
   const router = useRouter();
-  const { data: liveAgentStatus } = api.agent.getStatus.useQuery(
+  const { data: liveAgentStatus, refetch: refetchAgentStatus } = api.agent.getStatus.useQuery(
     { siteId: data.site.id },
     { initialData: agentStatus, refetchInterval: AGENT_STATUS_POLL_MS },
   );
@@ -43,6 +43,24 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
     onSuccess: () => {
       toast.success("Rollback timeout saved. Rotate the credential or re-enroll to deliver it to the agent.");
       router.refresh();
+    },
+  });
+  const { isPending: isSavingAutoUpdate, mutate: setAutoUpdate } = api.agent.setAutoUpdate.useMutation({
+    onError: (err) => {
+      toast.error(err.message);
+    },
+    // Awaited, so the checkbox stays disabled until it shows the saved value.
+    onSuccess: async ({ autoUpdate }) => {
+      await refetchAgentStatus();
+      toast.success(`Automatic agent updates turned ${autoUpdate ? "on" : "off"}`);
+    },
+  });
+  const { isPending: isRequestingUpdate, mutate: requestUpdate } = api.agent.requestUpdate.useMutation({
+    onError: (err) => {
+      toast.error(err.message);
+    },
+    onSuccess: () => {
+      toast.success("Update requested. If there is a newer version, it shows here within a few minutes.");
     },
   });
   const enrolled = enrollment !== null && enrollment.revokedAt === null;
@@ -144,10 +162,18 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
                   siteName={data.site.name}
                 />
               }
+              onAutoUpdateChange={(autoUpdate) => {
+                setAutoUpdate({ autoUpdate, siteId: data.site.id });
+              }}
               onRollbackTimeoutChange={(rollbackTimeoutSeconds) => {
                 setRollbackTimeout({ rollbackTimeoutSeconds, siteId: data.site.id });
               }}
+              onUpdate={() => {
+                requestUpdate({ siteId: data.site.id });
+              }}
+              savingAutoUpdate={isSavingAutoUpdate}
               status={reportedStatus}
+              updating={isRequestingUpdate}
             />
             <AgentPeerTable peers={reportedStatus.peers} />
           </>

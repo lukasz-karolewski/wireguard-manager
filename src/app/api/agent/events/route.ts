@@ -6,7 +6,7 @@ import {
   streamOpened,
   subscribeToSite,
 } from "~/server/agent/events";
-import type { ReleaseEvent } from "~/server/agent/protocol";
+import type { ReleaseEvent, SettingsEvent } from "~/server/agent/protocol";
 import { findDesiredRelease } from "~/server/agent/releases";
 import { db } from "~/server/db";
 
@@ -17,10 +17,14 @@ const encoder = new TextEncoder();
 // Explicit key list so the wire order matches `protocol/fixtures/event.release.json`.
 const releaseFrame = (release: ReleaseEvent) =>
   `event: release\ndata: ${JSON.stringify(release, ["releaseId", "hash"])}\n\n`;
+const settingsFrame = (settings: SettingsEvent) =>
+  `event: settings\ndata: ${JSON.stringify(settings, ["autoUpdate"])}\n\n`;
+const UPDATE_FRAME = "event: update\ndata: {}\n\n";
 
 /**
- * `GET /api/agent/events` — SSE stream to a site's agent: the current desired release on connect, a new one on
- * every Deploy, a heartbeat comment, and the agent counts as connected while any of its streams is open.
+ * `GET /api/agent/events` — SSE stream to a site's agent: its settings and the current desired release on
+ * connect, changed settings, a new release on every Deploy, requests to update itself, and a heartbeat comment.
+ * The agent counts as connected while any of its streams is open.
  */
 export async function GET(request: Request) {
   const auth = await authenticateAgent(request);
@@ -45,8 +49,17 @@ export async function GET(request: Request) {
         send(releaseFrame(release));
       };
 
+      // Settings pushed while connecting are newer than the ones read on connect.
+      let settingsSent = false;
+      const sendSettings = (settings: SettingsEvent) => {
+        settingsSent = true;
+        send(settingsFrame(settings));
+      };
+
       const unsubscribe = subscribeToSite(siteId, (event: AgentStreamEvent) => {
         if (event.type === "release") sendRelease(event.release);
+        else if (event.type === "settings") sendSettings(event.settings);
+        else if (event.type === "update") send(UPDATE_FRAME);
         else stop();
       });
       const heartbeat = setInterval(() => send(": heartbeat\n\n"), HEARTBEAT_INTERVAL_MS);
@@ -66,9 +79,12 @@ export async function GET(request: Request) {
 
       streamOpened(siteId);
       send(": connected\n\n");
-      // Subscribed before reading the current release, so a Deploy landing in between is not missed.
+      // Subscribed before reading the settings and release, so a change landing in between is not missed.
       void (async () => {
         await recordConnection(siteId, true);
+        // Read separately: if this fails the stream ends and the agent retries, rather than run on old settings.
+        const agent = await db.agent.findUnique({ select: { autoUpdate: true }, where: { siteId } });
+        if (agent && !settingsSent) sendSettings({ autoUpdate: agent.autoUpdate });
         const desired = await findDesiredRelease(db, siteId);
         if (desired) sendRelease(desired);
       })().catch((error: unknown) => {

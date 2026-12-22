@@ -9,6 +9,8 @@ ConditionPathExists=/etc/wg-agent/agent.json
 [Service]
 Type=simple
 User=root
+# While an update is unconfirmed, the previous binary is kept and checks that the new one isn't crash-looping.
+ExecStartPre=-/bin/sh -c 'if [ -x /usr/local/bin/wg-agent.prev ]; then exec /usr/local/bin/wg-agent.prev update-guard; fi'
 ExecStart=/usr/local/bin/wg-agent run
 Restart=always
 RestartSec=5
