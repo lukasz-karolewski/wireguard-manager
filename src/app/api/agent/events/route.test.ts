@@ -17,6 +17,7 @@ import {
   HUB_TUNNEL_IP,
   seedAgentWorld,
 } from "~/server/agent/testing/seed";
+import { db } from "~/server/db";
 import { GET } from "./route";
 
 const agentEnv = vi.hoisted(() => ({ AGENT_SOURCE_IP_CHECK: "on" as "on" | "off" }));
@@ -143,6 +144,31 @@ describe("GET /api/agent/events", () => {
     await settle();
 
     expect(stream.text()).toBe(before + SETTINGS_OFF);
+  });
+
+  test("sends the settings even when recording the connection fails", async () => {
+    const update = vi.spyOn(db.agent, "update").mockRejectedValueOnce(new Error("database is locked"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const stream = await connect();
+
+    expect(stream.text()).toContain(SETTINGS_OFF);
+    update.mockRestore();
+    logged.mockRestore();
+  });
+
+  test("ends the stream when the settings can't be read, so the agent retries", async () => {
+    vi.spyOn(db.agent, "findUnique")
+      .mockResolvedValueOnce(hubAgent() as never) // authentication
+      .mockRejectedValueOnce(new Error("database is locked"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const stream = await connect();
+
+    expect(stream.closed()).toBe(true);
+    expect(stream.text()).toBe(": connected\n\n");
+    vi.mocked(db.agent.findUnique).mockRestore();
+    logged.mockRestore();
   });
 
   test("pushes an update request to the site's agent, and reports when nobody is connected", async () => {

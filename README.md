@@ -35,7 +35,6 @@ tunnel**, so sites need no inbound ports, no SSH access, and no sudoers rules.
 - The site UI shows each release's status (pending / applied / failed / rolled back), the agent's version,
   peer status, and **drift** (the on-disk config was edited outside wireguard-manager). Drift is reported,
   never overwritten automatically.
-
 - The agent can **update itself** to new releases of this repository, when you click **Update now** or, with
   **Update automatically** turned on for the site (off by default), on its own. It goes back to the version it had
   if the new one can't work with wireguard-manager. See

@@ -46,8 +46,7 @@ type Options struct {
 	// Updater replaces the agent binary (nil: no update support).
 	Updater Updater
 	// UpdateInterval: time between update checks (default 6h). The first check comes within an hour of
-	// automatic updates being turned on, or
-	// within UpdateInterval if that is shorter.
+	// automatic updates being turned on, or within UpdateInterval if that is shorter.
 	UpdateInterval time.Duration
 	// UpdateConfirmTimeout: how long a newly installed version has to prove itself (default 5m).
 	UpdateConfirmTimeout time.Duration
@@ -74,12 +73,10 @@ type Agent struct {
 	updateDeadline   time.Time // zero unless an update is waiting to be confirmed
 
 	updater              Updater
-	autoUpdate           atomic.Bool   // set by the master; off until it says otherwise
-	autoUpdateChanged    chan struct{} // wakes checkForUpdates
+	autoUpdate           bool      // the site's setting, as last sent by the master
+	nextUpdateCheck      time.Time // zero while not scheduled; only touched by checkForUpdates
 	updateInterval       time.Duration
 	updateConfirmTimeout time.Duration
-	stagedUpdates        chan stagedUpdate
-	updateRequests       chan struct{}
 	exit                 func(code int)
 }
 
@@ -142,11 +139,8 @@ func New(o Options) *Agent {
 		rollbackTimeout: o.RollbackTimeout,
 
 		updater:              o.Updater,
-		autoUpdateChanged:    make(chan struct{}, 1),
 		updateInterval:       o.UpdateInterval,
 		updateConfirmTimeout: o.UpdateConfirmTimeout,
-		stagedUpdates:        make(chan stagedUpdate),
-		updateRequests:       make(chan struct{}, 1),
 		exit:                 o.Exit,
 	}
 }
@@ -168,7 +162,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	a.startUpdates(ctx)
+	a.resumeUpdate(ctx)
 	for {
 		err := a.session(ctx)
 		if errors.Is(err, ErrRestart) {
@@ -259,6 +253,12 @@ func (a *Agent) session(ctx context.Context) error {
 		a.extendUpdateDeadline(2 * a.statusInterval) // it works so far: let it reach the periodic report that confirms it
 	}
 
+	updates := a.startUpdateChecks(sctx)
+	defer func() {
+		cancel()
+		<-updates.done
+	}()
+
 	activity := &activityReader{r: body}
 	activity.touch()
 	events := make(chan protocol.Event)
@@ -303,16 +303,16 @@ func (a *Agent) session(ctx context.Context) error {
 			if a.reportStatus(sctx) {
 				a.confirmUpdate()
 			}
-		case staged := <-a.stagedUpdates:
+		case staged := <-updates.staged:
 			if a.installUpdate(staged) {
 				return ErrRestart
 			}
 		case ev := <-events:
 			switch {
 			case ev.Settings != nil:
-				a.setAutoUpdate(ev.Settings.AutoUpdate)
+				a.setAutoUpdate(updates, ev.Settings.AutoUpdate)
 			case ev.Update:
-				a.requestUpdate()
+				a.requestUpdate(updates)
 			case ev.Release != nil:
 				if err := a.reconcile(sctx, *ev.Release); err != nil {
 					return err

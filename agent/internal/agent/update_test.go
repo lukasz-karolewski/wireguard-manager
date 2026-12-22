@@ -3,7 +3,6 @@ package agent_test
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +17,8 @@ type fakeUpdater struct {
 	installErr error
 	pending    bool
 	calls      []string
-	onCheck    func()
+	onCheck    func() // before looking for a version
+	onChecked  func() // after it
 }
 
 func (u *fakeUpdater) record(call string) { u.calls = append(u.calls, call) }
@@ -26,6 +26,9 @@ func (u *fakeUpdater) record(call string) { u.calls = append(u.calls, call) }
 func (u *fakeUpdater) Check(_ context.Context, retryFailed bool) (string, error) {
 	if u.onCheck != nil {
 		u.onCheck()
+	}
+	if u.onChecked != nil {
+		defer u.onChecked()
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -66,11 +69,7 @@ func (u *fakeUpdater) Rollback() error {
 	return nil
 }
 
-func (u *fakeUpdater) called(call string) bool {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	return slices.Contains(u.calls, call)
-}
+func (u *fakeUpdater) called(call string) bool { return u.count(call) > 0 }
 
 func (u *fakeUpdater) count(call string) int {
 	u.mu.Lock()
@@ -139,6 +138,47 @@ func TestUpdateFoundBeforeAutoUpdateWasTurnedOffIsNotInstalled(t *testing.T) {
 	m.WaitStatus(anyStatus)
 	if u.called("install agent-v0.2.0") {
 		t.Fatal("installed an update after auto-update was turned off")
+	}
+}
+
+// After a reconnect the update has to be looked up again: the setting may have
+// been turned off meanwhile, or the release withdrawn.
+func TestUpdateFoundBeforeADisconnectIsNotInstalledAfterwards(t *testing.T) {
+	for name, whileOffline := range map[string]func(*fakeMaster, *fakeUpdater){
+		"setting turned off": func(m *fakeMaster, _ *fakeUpdater) { m.SetAutoUpdate(false) },
+		"release withdrawn": func(_ *fakeMaster, u *fakeUpdater) {
+			u.mu.Lock()
+			defer u.mu.Unlock()
+			u.available = ""
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, sys := newEnv(t)
+			m.SetAutoUpdate(true)
+			checking, proceed := make(chan struct{}), make(chan struct{})
+			var first sync.Once
+			u := &fakeUpdater{available: "agent-v0.2.0", onChecked: func() {
+				first.Do(func() {
+					close(checking)
+					<-proceed
+				})
+			}}
+			startAgent(t, m, sys, envOptions{updater: u})
+			<-checking // the first check has found the new version
+			m.SetReachable(false)
+			m.DropStreams()
+			whileOffline(m, u)
+			time.Sleep(50 * time.Millisecond) // the agent notices the disconnect
+			close(proceed)
+			m.SetReachable(true)
+
+			m.Deploy(fixtureRelease(t))
+			m.WaitStatus(appliedRelease(42))
+			m.WaitStatus(anyStatus)
+			if u.called("install agent-v0.2.0") {
+				t.Fatal("installed an update found before the disconnect")
+			}
+		})
 	}
 }
 

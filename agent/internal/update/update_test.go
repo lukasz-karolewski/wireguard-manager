@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -307,7 +306,7 @@ func TestGuardRestoresPreviousWhenTheStateIsUnreadable(t *testing.T) {
 
 func TestCorruptStateIsIgnored(t *testing.T) {
 	s := newSite(t)
-	if err := os.WriteFile(filepath.Join(s.dir, "update.json"), []byte("{"), fs.FileMode(0o600)); err != nil {
+	if err := os.WriteFile(filepath.Join(s.dir, "update.json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s.check(New(s.options(oldVersion)), newVersion)

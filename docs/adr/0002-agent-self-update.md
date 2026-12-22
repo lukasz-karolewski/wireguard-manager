@@ -24,7 +24,8 @@ so sites fall behind quickly. A site is often remote, and a broken agent there n
 - **Downloads are checked** against the release's `SHA256SUMS`, and the binary must run on the site and report the
   expected version before it replaces the installed one.
 - **It updates only while connected** to the master and not during a config apply. WireGuard runs in the kernel,
-  so the tunnel stays up while the agent restarts.
+  so the tunnel stays up while the agent restarts. A version found before the connection dropped is looked up
+  again, because the setting or the release may have changed meanwhile.
 - **A new version has to prove itself.** The previous binary is kept as `wg-agent.prev`. The update is confirmed
   when the master accepts a periodic status report, about a minute after connecting. Otherwise:
   - if that doesn't happen within 5 minutes, the new version restores the previous one itself. It gets a little
@@ -38,10 +39,9 @@ so sites fall behind quickly. A site is often remote, and a broken agent there n
 ## Consequences
 
 - Merging a change to `agent/` rolls it out to every site with automatic updates on, as root, without another
-  approval. The trust is the same
-  as piping the installer into `sudo bash`, but it is now exercised continuously. `SHA256SUMS` comes from the same
-  release, so it catches corruption, not a compromised GitHub account; signing releases with a key kept outside
-  GitHub would.
+  approval. The trust is the same as piping the installer into `sudo bash`, but it is now exercised continuously.
+  `SHA256SUMS` comes from the same release, so it catches corruption, not a compromised GitHub account; signing
+  releases with a key kept outside GitHub would.
 - Once confirmed, the previous binary is gone. A version that only fails later (for example on its first config
   apply) is not rolled back: it is replaced by the next release if it stays up long enough to check, and otherwise
   needs the installer.

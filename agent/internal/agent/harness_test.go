@@ -139,17 +139,23 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Fprint(w, ": connected\n\n")
-	sendSettings := func(s protocol.SettingsEvent) {
-		b, _ := json.Marshal(s)
-		fmt.Fprintf(w, "event: settings\ndata: %s\n\n", b)
+	send := func(ev protocol.Event) {
+		var name string
+		var data any
+		switch {
+		case ev.Settings != nil:
+			name, data = "settings", ev.Settings
+		case ev.Update:
+			name, data = "update", json.RawMessage(fixtures.Read(m.t, "event.update.json"))
+		default:
+			name, data = "release", ev.Release
+		}
+		b, _ := json.Marshal(data)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, b)
 	}
-	sendSettings(protocol.SettingsEvent{AutoUpdate: autoUpdate})
-	send := func(ev protocol.ReleaseEvent) {
-		b, _ := json.Marshal(ev)
-		fmt.Fprintf(w, "event: release\ndata: %s\n\n", b)
-	}
+	send(protocol.Event{Settings: &protocol.SettingsEvent{AutoUpdate: autoUpdate}})
 	if initial != nil {
-		send(*initial)
+		send(protocol.Event{Release: initial})
 	}
 	flush()
 	heartbeat := time.NewTicker(20 * time.Millisecond)
@@ -161,13 +167,7 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 		case <-kill:
 			return
 		case ev := <-ch:
-			if ev.Settings != nil {
-				sendSettings(*ev.Settings)
-			} else if ev.Update {
-				fmt.Fprintf(w, "event: update\ndata: %s\n", fixtures.Read(m.t, "event.update.json"))
-			} else {
-				send(*ev.Release)
-			}
+			send(ev)
 			flush()
 		case <-heartbeat.C:
 			fmt.Fprint(w, ": heartbeat\n\n")

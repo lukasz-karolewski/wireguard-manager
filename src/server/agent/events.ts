@@ -38,24 +38,27 @@ export function subscribeToSite(siteId: number, listener: AgentStreamListener): 
   return () => emitter.off(channel(siteId), listener);
 }
 
+/** Sends an event to every open stream of the site. False when there is none. */
+const emit = (siteId: number, event: AgentStreamEvent): boolean => hub().emitter.emit(channel(siteId), event);
+
 /** Pushes a new desired release (a Deploy) to every open stream of the site. */
 export function announceRelease(siteId: number, release: ReleaseEvent): void {
-  hub().emitter.emit(channel(siteId), { release, type: "release" } satisfies AgentStreamEvent);
+  emit(siteId, { release, type: "release" });
 }
 
 /** Pushes changed settings to every open stream of the site; an offline agent gets them when it connects. */
 export function announceSettings(siteId: number, settings: SettingsEvent): void {
-  hub().emitter.emit(channel(siteId), { settings, type: "settings" } satisfies AgentStreamEvent);
+  emit(siteId, { settings, type: "settings" });
 }
 
 /** Asks the site's agent to look for a new agent version now. False when it has no open stream to receive it. */
 export function announceUpdate(siteId: number): boolean {
-  return hub().emitter.emit(channel(siteId), { type: "update" } satisfies AgentStreamEvent);
+  return emit(siteId, { type: "update" });
 }
 
 /** Ends every open stream of the site, e.g. after its credential was revoked or rotated. */
 export function closeSiteStreams(siteId: number): void {
-  hub().emitter.emit(channel(siteId), { type: "close" } satisfies AgentStreamEvent);
+  emit(siteId, { type: "close" });
 }
 
 /** Records a stream opening; returns the number of streams now open for the site. */

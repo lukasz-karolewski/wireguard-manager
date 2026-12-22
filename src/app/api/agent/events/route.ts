@@ -17,14 +17,14 @@ const encoder = new TextEncoder();
 // Explicit key list so the wire order matches `protocol/fixtures/event.release.json`.
 const releaseFrame = (release: ReleaseEvent) =>
   `event: release\ndata: ${JSON.stringify(release, ["releaseId", "hash"])}\n\n`;
-
 const settingsFrame = (settings: SettingsEvent) =>
   `event: settings\ndata: ${JSON.stringify(settings, ["autoUpdate"])}\n\n`;
 const UPDATE_FRAME = "event: update\ndata: {}\n\n";
 
 /**
  * `GET /api/agent/events` — SSE stream to a site's agent: its settings and the current desired release on
- * connect, changed settings, a new release on every Deploy, a request to update itself, a heartbeat comment, and the agent counts as connected while any of its streams is open.
+ * connect, changed settings, a new release on every Deploy, requests to update itself, and a heartbeat comment.
+ * The agent counts as connected while any of its streams is open.
  */
 export async function GET(request: Request) {
   const auth = await authenticateAgent(request);
@@ -81,7 +81,9 @@ export async function GET(request: Request) {
       send(": connected\n\n");
       // Subscribed before reading the settings and release, so a change landing in between is not missed.
       void (async () => {
-        const agent = await recordConnection(siteId, true);
+        await recordConnection(siteId, true);
+        // Read separately: if this fails the stream ends and the agent retries, rather than run on old settings.
+        const agent = await db.agent.findUnique({ select: { autoUpdate: true }, where: { siteId } });
         if (agent && !settingsSent) sendSettings({ autoUpdate: agent.autoUpdate });
         const desired = await findDesiredRelease(db, siteId);
         if (desired) sendRelease(desired);
@@ -101,10 +103,9 @@ export async function GET(request: Request) {
 
 async function recordConnection(siteId: number, connected: boolean) {
   try {
-    return await db.agent.update({ data: { connected, lastSeenAt: new Date() }, where: { siteId } });
+    await db.agent.update({ data: { connected, lastSeenAt: new Date() }, where: { siteId } });
   } catch (error) {
     // e.g. the site (and its agent) was deleted while the stream was open.
     console.error("agent events: failed to record connection state", error);
-    return null;
   }
 }

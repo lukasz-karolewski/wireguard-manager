@@ -108,11 +108,24 @@ main() {
 
   local bin_dir="$root/usr/local/bin" unit_dir="$root/etc/systemd/system" conf_dir="$root/etc/wg-agent"
   mkdir -p "$bin_dir" "$unit_dir"
+  local enrolled=""
+  if [ -f "$conf_dir/agent.json" ]; then
+    enrolled=1
+    # A running agent could update itself over the version installed here. The tunnel stays up without it.
+    # shellcheck disable=SC2064 # expand $tmp now
+    trap "rm -rf '$tmp'; systemctl start wg-agent.service" EXIT
+    systemctl stop wg-agent.service || true
+  fi
   install -m 0755 "$tmp/$bin_asset" "$bin_dir/wg-agent"
   # Kept by an unconfirmed automatic update; it must not replace the version installed here.
   rm -f "$bin_dir/wg-agent.prev"
   install -m 0644 "$tmp/$unit_asset" "$unit_dir/wg-agent.service"
   systemctl daemon-reload
+  if [ -n "$enrolled" ]; then
+    systemctl restart wg-agent.service
+    # shellcheck disable=SC2064 # expand $tmp now
+    trap "rm -rf '$tmp'" EXIT
+  fi
   say "Installed wg-agent $("$bin_dir/wg-agent" version)"
 
   # The old path-watcher reloads wg-quick on file changes and would race the
@@ -125,8 +138,7 @@ main() {
     fi
   done
 
-  if [ -f "$conf_dir/agent.json" ] && [ -z "$key_mode" ]; then
-    systemctl restart wg-agent.service
+  if [ -n "$enrolled" ] && [ -z "$key_mode" ]; then
     say "Upgraded and restarted wg-agent.service; keys and configuration kept."
     say "Public key: $("$bin_dir/wg-agent" pubkey --config-dir "$conf_dir")"
     return 0
@@ -140,7 +152,7 @@ main() {
   say ""
   say "Public key: $pub"
   say ""
-  if [ -f "$conf_dir/agent.json" ]; then
+  if [ -n "$enrolled" ]; then
     say "This site was already enrolled and its key changed: re-enroll it in WireGuard Manager"
     say "with the public key above, then run the 'wg-agent enroll <bundle>' command it shows."
   else

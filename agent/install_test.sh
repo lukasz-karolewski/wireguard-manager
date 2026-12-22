@@ -106,9 +106,8 @@ refute_log "curl"
 
 name="re-run on an enrolled site upgrades without touching keys"
 setup
-mkdir -p "$root/etc/wg-agent"
+mkdir -p "$root/etc/wg-agent" "$root/usr/local/bin"
 echo '{}' >"$root/etc/wg-agent/agent.json"
-mkdir -p "$root/usr/local/bin"
 touch "$root/usr/local/bin/wg-agent.prev"
 run_installer || fail "$name: exit $?: $(cat "$out")"
 refute_log "wg-agent key"
@@ -116,6 +115,18 @@ assert_log "systemctl restart wg-agent.service"
 assert_out "PUBKEY-existing"
 [ ! -e "$root/usr/local/bin/wg-agent.prev" ] || fail "$name: leftover of an automatic update kept"
 assert_out "v9.9.9"
+
+[ "$(grep -E '^systemctl (stop|daemon-reload|restart)' "$log" | cut -d' ' -f2 | tr '\n' ' ')" = "stop daemon-reload restart " ] ||
+  fail "$name: the agent must be stopped while it is replaced: $(cat "$log")"
+
+name="a failed install on an enrolled site starts the agent again"
+setup
+mkdir -p "$root/etc/wg-agent"
+echo '{}' >"$root/etc/wg-agent/agent.json"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$sb/bin/install"
+chmod +x "$sb/bin/install"
+if run_installer; then fail "$name: expected failure"; fi
+assert_log "systemctl start wg-agent.service"
 
 name="WG_AGENT_VERSION pins a release tag"
 setup
