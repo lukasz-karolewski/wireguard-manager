@@ -15,9 +15,12 @@ interface SiteDetailPageProps {
 
 const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
   const { id } = await params;
-  const data = await api.site.getVersions.query({
-    id: Number(id),
-  });
+  const siteId = Number(id);
+  const [data, agentStatus] = await Promise.all([
+    api.site.getVersions.query({ id: siteId }),
+    api.agent.getStatus.query({ siteId }),
+  ]);
+  const currentId = agentStatus?.appliedReleaseId ?? null;
   const versions = data.versions;
   const first = versions.at(-1);
 
@@ -25,8 +28,10 @@ const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
     <>
       <PageHeader
         description={`${versions.length} ${plural(versions.length, "release")}, newest first`}
-        parent={["Sites", data.site.name]}
-        parentHref={`/sites/${data.site.id}`}
+        parents={[
+          { href: "/sites", label: "Sites" },
+          { href: `/sites/${data.site.id}`, label: data.site.name },
+        ]}
         title="Release history"
       />
       {versions.length === 0 && (
@@ -47,7 +52,10 @@ const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
                 rightLabel={
                   <>
                     #{curr.id} by {curr.createdBy.name}, {new Date(curr.createdAt).toLocaleString()}{" "}
-                    <ReleaseStatusBadge status={releaseStatusSchema.parse(curr.status)} />
+                    <ReleaseStatusBadge
+                      current={curr.id === currentId}
+                      status={releaseStatusSchema.parse(curr.status)}
+                    />
                     {curr.error ? (
                       <span className="mt-1 block whitespace-pre-wrap font-mono text-danger">{curr.error}</span>
                     ) : null}
@@ -62,7 +70,7 @@ const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
             <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-2 px-3 py-2 text-caption text-ink-muted">
               <span>
                 #{first.id} by {first.createdBy.name}, {new Date(first.createdAt).toLocaleString()}{" "}
-                <ReleaseStatusBadge status={releaseStatusSchema.parse(first.status)} />
+                <ReleaseStatusBadge current={first.id === currentId} status={releaseStatusSchema.parse(first.status)} />
                 {first.error ? (
                   <span className="mt-1 block whitespace-pre-wrap font-mono text-danger">{first.error}</span>
                 ) : null}

@@ -124,9 +124,8 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
   return (
     <>
       <PageHeader
-        description={data.site.isDefault ? <Badge variant="accent">Default</Badge> : undefined}
-        parent="Sites"
-        parentHref="/sites"
+        badge={data.site.isDefault ? <Badge variant="accent">Default</Badge> : null}
+        parents={[{ href: "/sites", label: "Sites" }]}
         title={data.site.name}
       >
         {!data.site.isDefault && (
@@ -207,7 +206,10 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
                 </NextLink>
               ) : null}
             </div>
-            <ReleaseList releases={releases.slice(0, RECENT_RELEASES)} />
+            <ReleaseList
+              currentId={liveAgentStatus?.appliedReleaseId ?? null}
+              releases={releases.slice(0, RECENT_RELEASES)}
+            />
           </section>
         </div>
 

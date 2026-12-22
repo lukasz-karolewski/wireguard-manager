@@ -3,16 +3,23 @@ import type { FC } from "react";
 import type { ReleaseStatus } from "~/lib/release-status";
 import { Badge } from "../ui/badge";
 
-const RELEASE_STATUSES = {
-  applied: { label: "Applied", variant: "success" },
-  failed: { label: "Failed", variant: "danger" },
-  pending: { label: "Pending", variant: "neutral" },
-  rolled_back: { label: "Rolled back", variant: "warning" },
-  superseded: { label: "Superseded", variant: "neutral" },
-} as const satisfies Record<ReleaseStatus, { label: string; variant: string }>;
+interface Props {
+  /** The site runs this release now. */
+  current: boolean;
+  status: ReleaseStatus;
+}
 
-/** A release's status: pending, the outcome its agent reported, or superseded by a newer applied release. */
-export const ReleaseStatusBadge: FC<{ status: ReleaseStatus }> = ({ status }) => {
-  const { label, variant } = RELEASE_STATUSES[status];
-  return <Badge variant={variant}>{label}</Badge>;
+/** Marks the release a site runs now and those that are waiting or went wrong. Past releases need no badge. */
+export const ReleaseStatusBadge: FC<Props> = ({ current, status }) => {
+  if (current) return <Badge variant="success">Current</Badge>;
+  switch (status) {
+    case "failed":
+      return <Badge variant="danger">Failed</Badge>;
+    case "pending":
+      return <Badge variant="neutral">Pending</Badge>;
+    case "rolled_back":
+      return <Badge variant="warning">Rolled back</Badge>;
+    default:
+      return null;
+  }
 };
