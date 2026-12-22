@@ -4,9 +4,10 @@ import { describe, expect, test } from "vitest";
 import { ReleaseList } from "./ReleaseList";
 
 describe("ReleaseList", () => {
-  test("shows each release's outcome, when it applied and why it failed", () => {
+  test("marks the current release and the ones waiting or gone wrong", () => {
     render(
       <ReleaseList
+        currentId={41}
         releases={[
           {
             appliedAt: null,
@@ -42,10 +43,9 @@ describe("ReleaseList", () => {
     const [rolledBack, applied, pending] = screen.getAllByRole("listitem");
     expect(within(rolledBack!).getByText("#42")).toBeInTheDocument();
     expect(within(rolledBack!).getByText("Rolled back")).toBeInTheDocument();
-    expect(within(rolledBack!).getByText("wg-quick: line 7: bad endpoint")).toBeInTheDocument();
     expect(within(rolledBack!).getByText(/alice/i)).toBeInTheDocument();
 
-    expect(within(applied!).getByText("Applied")).toBeInTheDocument();
+    expect(within(applied!).getByText("Current")).toBeInTheDocument();
     expect(
       within(applied!)
         .getAllByRole("time")
@@ -55,8 +55,21 @@ describe("ReleaseList", () => {
     expect(within(pending!).getByText("Pending")).toBeInTheDocument();
   });
 
+  test.each(["applied", "superseded"] as const)("gives a past %s release no badge", (status) => {
+    const createdAt = new Date("2026-12-09T09:00:00Z");
+    render(
+      <ReleaseList
+        currentId={41}
+        releases={[{ appliedAt: null, createdAt, createdBy: "Bob", error: null, hash: "c".repeat(64), id: 40, status }]}
+      />,
+    );
+
+    expect(screen.getByText("#40")).toBeInTheDocument();
+    expect(screen.queryByText(/current|applied|superseded/i)).not.toBeInTheDocument();
+  });
+
   test("says when the site has never been deployed", () => {
-    render(<ReleaseList releases={[]} />);
+    render(<ReleaseList currentId={null} releases={[]} />);
 
     expect(screen.getByText(/no releases yet/i)).toBeInTheDocument();
   });

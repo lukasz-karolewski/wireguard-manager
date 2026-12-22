@@ -412,6 +412,7 @@ describe("getStatus", () => {
 
     expect(status?.peers).toEqual([
       {
+        active: false,
         endpoint: "203.0.113.7:51820",
         latestHandshake: new Date("2025-12-11T11:59:00Z"),
         name: "Cabin",
@@ -419,9 +420,42 @@ describe("getStatus", () => {
         rxBytes: 2048,
         txBytes: 1024,
       },
-      { endpoint: null, latestHandshake: null, name: "Laptop", publicKey: LAPTOP_KEY, rxBytes: 0, txBytes: 0 },
-      { endpoint: null, latestHandshake: null, name: null, publicKey: UNKNOWN_KEY, rxBytes: 0, txBytes: 0 },
+      {
+        active: false,
+        endpoint: null,
+        latestHandshake: null,
+        name: "Laptop",
+        publicKey: LAPTOP_KEY,
+        rxBytes: 0,
+        txBytes: 0,
+      },
+      {
+        active: false,
+        endpoint: null,
+        latestHandshake: null,
+        name: null,
+        publicKey: UNKNOWN_KEY,
+        rxBytes: 0,
+        txBytes: 0,
+      },
     ]);
+  });
+
+  test.each([
+    ["an online agent saw a handshake under 4 minutes ago", 239, {}, true],
+    ["the handshake is over 4 minutes old", 241, {}, false],
+    ["the agent is offline", 10, { connected: false }, false],
+    ["the agent is revoked", 10, { revokedAt: new Date("2026-12-10T00:00:00Z") }, false],
+  ])("marks a peer active only while it is in use: %s", async (_case, secondsAgo, overrides, active) => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    const peer = { ...reportedAgent.peerStatus[0], latestHandshake: now.getTime() / 1000 - secondsAgo };
+    const caller = createCaller(statusDb({ ...reportedAgent, ...overrides, peerStatus: [peer] }));
+
+    const status = await caller.getStatus({ siteId: 1 });
+    vi.useRealTimers();
+
+    expect(status?.peers[0]?.active).toBe(active);
   });
 
   test("has no apply outcome or peers before the agent first reports", async () => {

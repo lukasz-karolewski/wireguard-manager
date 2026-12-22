@@ -1,9 +1,11 @@
 import type { FC } from "react";
 
 import { ConfigDiff } from "~/components/app/ConfigDiff";
+import { ReleaseStatusBadge } from "~/components/app/ReleaseStatusBadge";
 import { Badge } from "~/components/ui/badge";
 import { EmptyState } from "~/components/ui/empty-state";
 import PageHeader from "~/components/ui/page-header";
+import { releaseStatusSchema } from "~/lib/release-status";
 import { api } from "~/trpc/server";
 import { plural } from "~/utils";
 
@@ -13,9 +15,12 @@ interface SiteDetailPageProps {
 
 const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
   const { id } = await params;
-  const data = await api.site.getVersions.query({
-    id: Number(id),
-  });
+  const siteId = Number(id);
+  const [data, agentStatus] = await Promise.all([
+    api.site.getVersions.query({ id: siteId }),
+    api.agent.getStatus.query({ siteId }),
+  ]);
+  const currentId = agentStatus?.appliedReleaseId ?? null;
   const versions = data.versions;
   const first = versions.at(-1);
 
@@ -23,8 +28,10 @@ const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
     <>
       <PageHeader
         description={`${versions.length} ${plural(versions.length, "release")}, newest first`}
-        parent={["Sites", data.site.name]}
-        parentHref={`/sites/${data.site.id}`}
+        parents={[
+          { href: "/sites", label: "Sites" },
+          { href: `/sites/${data.site.id}`, label: data.site.name },
+        ]}
         title="Release history"
       />
       {versions.length === 0 && (
@@ -38,11 +45,22 @@ const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
             const prev = versions[idx + 1]; // the next element is the previous (older) release
             return (
               <ConfigDiff
-                key={`${curr.hash}-${prev.hash}`}
-                leftLabel={`${prev.createdBy.name} @ ${new Date(prev.createdAt).toLocaleString()}`}
+                key={curr.id}
+                leftLabel={`#${prev.id}`}
                 newValue={curr.data} // newer
                 oldValue={prev.data} // older
-                rightLabel={`${curr.createdBy.name} @ ${new Date(curr.createdAt).toLocaleString()}`}
+                rightLabel={
+                  <>
+                    #{curr.id} by {curr.createdBy.name}, {new Date(curr.createdAt).toLocaleString()}{" "}
+                    <ReleaseStatusBadge
+                      current={curr.id === currentId}
+                      status={releaseStatusSchema.parse(curr.status)}
+                    />
+                    {curr.error ? (
+                      <span className="mt-1 block whitespace-pre-wrap font-mono text-danger">{curr.error}</span>
+                    ) : null}
+                  </>
+                }
                 showUnchanged={false}
               />
             );
@@ -51,7 +69,11 @@ const SiteReleaseHistoryPage: FC<SiteDetailPageProps> = async ({ params }) => {
           <div className="overflow-hidden rounded-md border border-border bg-surface-1">
             <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-2 px-3 py-2 text-caption text-ink-muted">
               <span>
-                {new Date(first.createdAt).toLocaleString()} by {first.createdBy.name}
+                #{first.id} by {first.createdBy.name}, {new Date(first.createdAt).toLocaleString()}{" "}
+                <ReleaseStatusBadge current={first.id === currentId} status={releaseStatusSchema.parse(first.status)} />
+                {first.error ? (
+                  <span className="mt-1 block whitespace-pre-wrap font-mono text-danger">{first.error}</span>
+                ) : null}
               </span>
               <Badge className="bg-surface-1">First release</Badge>
             </div>

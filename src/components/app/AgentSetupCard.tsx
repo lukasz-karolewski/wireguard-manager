@@ -6,7 +6,7 @@ import { type FC, type ReactNode, useId } from "react";
 import { cn } from "~/lib/cn";
 import { Card } from "../ui/card";
 import { AgentCredentialActions, EnrollAgentButton } from "./AgentEnrollmentControls";
-import { agentInstallCommand } from "./AgentStatusCard";
+import { agentInstallCommand } from "./AgentSettings";
 import { CopyableCommand } from "./CopyableCommand";
 
 interface Props {

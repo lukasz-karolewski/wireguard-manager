@@ -25,7 +25,7 @@ interface Props {
   site?: RouterInputs["site"]["update"];
 }
 
-export function mapSiteForEdit(site: Site): RouterInputs["site"]["update"] {
+export function mapSiteForEdit(site: Omit<Site, "privateKey">): RouterInputs["site"]["update"] {
   return {
     dns: site.DNS ?? undefined,
     dns_pihole: site.piholeDNS ?? undefined,

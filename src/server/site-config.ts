@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 
 import type { Client, PrismaClient, Settings, Site } from "~/generated/prisma/client";
-import { compute_hash, generateWgServerConfig } from "~/server/utils/common";
+import { assignSiteClientCIDR, compute_hash, generateCIDR, generateWgServerConfig } from "~/server/utils/common";
 
 /**
  * The one place a site's key-less config is rendered. Deploy, the site list's "needs update", enrollment and
@@ -44,10 +44,56 @@ export async function loadSiteConfig(db: SiteConfigDb, siteId: number) {
     db.site.findUniqueOrThrow({ include: { clients: true }, where: { id: siteId } }),
     db.site.findMany({ orderBy: { id: "asc" }, where: { id: { not: siteId } } }),
   ]);
-  if (!findWgNetwork(settings)) {
+  const wgNetwork = findWgNetwork(settings);
+  if (!wgNetwork) {
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Set the WireGuard network in Settings first." });
   }
-  return { ...render(settings, site, otherSites), otherSites: byId(otherSites), settings, site };
+  return { ...render(settings, site, otherSites), otherSites: byId(otherSites), settings, site, wgNetwork };
+}
+
+/** A site or client this site is meant to be linked to. */
+export interface ExpectedPeer {
+  /** Its tunnel network (a site) or tunnel address (a client). */
+  address: string;
+  /** Whether the release the site runs (or is about to) already contains it. */
+  deployed: boolean;
+  enabled: boolean;
+  id: number;
+  kind: "client" | "site";
+  name: string;
+  /** Null for a site whose agent hasn't enrolled yet: it can't be linked until its key is known. */
+  publicKey: string | null;
+}
+
+/** Everyone a site should be linked to: the other sites, then its clients. Carries no private keys. */
+export function expectedPeers(
+  wgNetwork: string,
+  site: SiteWithClients,
+  otherSites: Site[],
+  deployedConfig: string,
+): ExpectedPeer[] {
+  const deployedLines = new Set(deployedConfig.split("\n"));
+  const isDeployed = (publicKey: string | null) => deployedLines.has(`PublicKey = ${publicKey}`);
+  return [
+    ...otherSites.map((other) => ({
+      address: generateCIDR(wgNetwork, other.id, 0, "24"),
+      deployed: isDeployed(other.publicKey),
+      enabled: true,
+      id: other.id,
+      kind: "site" as const,
+      name: other.name,
+      publicKey: other.publicKey,
+    })),
+    ...site.clients.map((client) => ({
+      address: assignSiteClientCIDR(wgNetwork, site.id, client.id).replace("/32", ""),
+      deployed: isDeployed(client.publicKey),
+      enabled: client.enabled,
+      id: client.id,
+      kind: "client" as const,
+      name: client.name,
+      publicKey: client.publicKey,
+    })),
+  ];
 }
 
 /** Renders every site's config; `rendered` is null for all of them while the WireGuard network is not configured. */

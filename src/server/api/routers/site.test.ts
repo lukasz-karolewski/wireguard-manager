@@ -356,10 +356,15 @@ describe("siteRouter", () => {
   });
 
   describe("get", () => {
-    function setup(latestRelease: { data: string; hash: string } | null) {
+    /** `runningRelease` is the newest one that didn't fail or roll back. */
+    function setup(latestRelease: { data: string; hash: string } | null, runningRelease = latestRelease) {
       const site = { clients: [], id: 1, interfaceName: "wg0", name: "Site 1" };
       const db = {
-        release: { findFirst: vi.fn().mockResolvedValue(latestRelease) },
+        release: {
+          findFirst: vi.fn(({ where }: { where: { status?: { notIn: string[] } } }) =>
+            Promise.resolve(where.status?.notIn.includes("rolled_back") ? runningRelease : latestRelease),
+          ),
+        },
         settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
         site: {
           findMany: vi.fn().mockResolvedValue([]),
@@ -407,6 +412,20 @@ describe("siteRouter", () => {
       expect(result.site.needsDeploy).toBe(needsDeploy);
     });
 
+    test("compares with the release the site runs, not with one that never took effect", async () => {
+      const rolledBack = {
+        data: "rolled back config",
+        hash: compute_hash("rolled back config"),
+        status: "rolled_back",
+      };
+      const running = { data: "running config", hash: compute_hash("running config"), status: "applied" };
+      const caller = setup(rolledBack, running);
+
+      const result = await caller.get({ id: 1 });
+
+      expect(result.deployedConfig).toBe("running config");
+    });
+
     test("a changed config always needs a deploy", async () => {
       const result = await setup({
         data: "old config",
@@ -415,6 +434,71 @@ describe("siteRouter", () => {
       } as never).get({ id: 1 });
 
       expect(result.site.needsDeploy).toBe(true);
+    });
+  });
+
+  describe("get: what the site page receives", () => {
+    const SITE_SECRET = "site-private-key-marker";
+    const CLIENT_SECRET = "client-private-key-marker";
+    const OTHER_SECRET = "other-site-private-key-marker";
+
+    function getSite() {
+      const laptop = { enabled: true, id: 1, name: "Laptop", privateKey: CLIENT_SECRET, publicKey: PUBLIC_KEY };
+      const site = { clients: [laptop], id: 1, interfaceName: "wg0", name: "Hub", privateKey: SITE_SECRET };
+      const cabin = { id: 2, name: "Cabin", privateKey: OTHER_SECRET, publicKey: OTHER_PUBLIC_KEY };
+      const deployed = `[Peer]\nPublicKey = ${OTHER_PUBLIC_KEY}\n`;
+      const db = {
+        release: { findFirst: vi.fn().mockResolvedValue({ data: deployed, hash: compute_hash(deployed) }) },
+        settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
+        site: {
+          findMany: vi.fn().mockResolvedValue([cabin]),
+          findUniqueOrThrow: vi.fn().mockResolvedValue(site),
+        },
+        user: { findFirst: vi.fn().mockResolvedValue(null) },
+      };
+      return createCaller(db).get({ id: 1 });
+    }
+
+    test("lists the other sites and the clients, marking which are already in the latest release", async () => {
+      const result = await getSite();
+
+      expect(result.peers).toEqual([
+        {
+          address: "172.16.2.0/24",
+          deployed: true,
+          enabled: true,
+          id: 2,
+          kind: "site",
+          name: "Cabin",
+          publicKey: OTHER_PUBLIC_KEY,
+        },
+        {
+          address: "172.16.1.2",
+          deployed: false,
+          enabled: true,
+          id: 1,
+          kind: "client",
+          name: "Laptop",
+          publicKey: PUBLIC_KEY,
+        },
+      ]);
+    });
+
+    test("includes the site's tunnel network", async () => {
+      const result = await getSite();
+
+      expect(result.site.assignedNetwork).toBe("172.16.1.0/24");
+    });
+
+    test("never returns a private key of the site, its clients or other sites", async () => {
+      const result = await getSite();
+
+      const payload = JSON.stringify(result);
+      expect(payload).not.toContain(SITE_SECRET);
+      expect(payload).not.toContain(CLIENT_SECRET);
+      expect(payload).not.toContain(OTHER_SECRET);
+      expect(result.site).not.toHaveProperty("privateKey");
+      expect(result.site).not.toHaveProperty("clients");
     });
   });
 

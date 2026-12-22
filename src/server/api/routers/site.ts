@@ -6,7 +6,7 @@ import type { Prisma } from "~/generated/prisma/client";
 import { needsDeploy, type ReleaseStatus } from "~/lib/release-status";
 import { announceRelease } from "~/server/agent/events";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
-import { loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
+import { expectedPeers, loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
 import { recordSiteAudit } from "~/server/utils/audit";
 import { generateCIDR } from "~/server/utils/common";
 import { ActionType } from "~/server/utils/types";
@@ -117,21 +117,37 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const [{ config, hash, site }, defaultSiteId, latestRelease] = await Promise.all([
-        loadSiteConfig(ctx.db, input.id),
-        getDefaultSiteId(ctx),
-        ctx.db.release.findFirst({
-          orderBy: { id: "desc" },
-          select: { data: true, hash: true, status: true },
-          where: { SiteId: input.id },
-        }),
-      ]);
+      const [{ config, hash, otherSites, site, wgNetwork }, defaultSiteId, latestRelease, baseRelease] =
+        await Promise.all([
+          loadSiteConfig(ctx.db, input.id),
+          getDefaultSiteId(ctx),
+          ctx.db.release.findFirst({
+            orderBy: { id: "desc" },
+            select: { hash: true, status: true },
+            where: { SiteId: input.id },
+          }),
+          // What the site runs, or is about to: a failed or rolled back release never took effect.
+          ctx.db.release.findFirst({
+            orderBy: { id: "desc" },
+            select: { data: true },
+            where: {
+              SiteId: input.id,
+              status: { notIn: ["failed", "rolled_back"] satisfies ReleaseStatus[] },
+            },
+          }),
+        ]);
+
+      const deployedConfig = baseRelease?.data ?? "";
+      // Clients carry private keys, which this page has no use for: only their peer summary is returned.
+      const { clients: _clients, privateKey: _privateKey, ...siteFields } = site;
 
       return {
         config,
-        deployedConfig: latestRelease?.data ?? "",
+        deployedConfig,
+        peers: expectedPeers(wgNetwork, site, otherSites, deployedConfig),
         site: {
-          ...site,
+          ...siteFields,
+          assignedNetwork: generateCIDR(wgNetwork, site.id, 0, "24"),
           configChanged: hash !== latestRelease?.hash,
           isDefault: site.id === defaultSiteId,
           needsDeploy: needsDeploy(hash, latestRelease),

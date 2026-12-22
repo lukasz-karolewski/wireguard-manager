@@ -51,8 +51,7 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
             <Badge variant="neutral">Disabled</Badge>
           )
         }
-        parent="Clients"
-        parentHref="/"
+        parents={[{ href: "/", label: "Clients" }]}
         title={clientData.client.name}
       >
         {clientData.client.enabled && (

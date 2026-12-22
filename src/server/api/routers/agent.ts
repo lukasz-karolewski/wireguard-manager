@@ -20,6 +20,11 @@ import { wgKeySchema } from "~/server/utils/validators";
 
 const siteInput = z.object({ siteId: z.number().int() });
 const RELEASE_LIST_LIMIT = 20;
+/**
+ * A peer in use renews its handshake at least every 3 minutes; the extra minute covers the agent reporting only
+ * once a minute.
+ */
+const PEER_ACTIVE_MS = 4 * 60 * 1000;
 
 export const agentRouter = createTRPCRouter({
   /**
@@ -155,6 +160,9 @@ export const agentRouter = createTRPCRouter({
       : [[], []];
     const nameByKey = new Map([...clients, ...sites].map(({ name, publicKey }) => [publicKey, name]));
 
+    const online = agent.connected && agent.revokedAt === null;
+    const activeSince = Date.now() - PEER_ACTIVE_MS;
+
     return {
       appliedReleaseId: agent.appliedReleaseId,
       autoUpdate: agent.autoUpdate,
@@ -168,8 +176,10 @@ export const agentRouter = createTRPCRouter({
           }
         : null,
       lastSeenAt: agent.lastSeenAt,
-      online: agent.connected && agent.revokedAt === null,
+      online,
       peers: reportedPeers.map((peer) => ({
+        // Only an online agent's report is recent enough to tell.
+        active: online && peer.latestHandshake * 1000 >= activeSince,
         endpoint: peer.endpoint,
         // Unix seconds; 0 means the peer never completed a handshake.
         latestHandshake: peer.latestHandshake ? new Date(peer.latestHandshake * 1000) : null,
