@@ -1,175 +1,162 @@
 "use client";
 
 import NiceModal from "@ebay/nice-modal-react";
-import { ArrowDownTrayIcon } from "@heroicons/react/24/outline";
+import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { type FC, useState } from "react";
+import { type FC, Fragment, type ReactNode, useState } from "react";
+import { toast } from "react-hot-toast";
 
 import { api } from "~/trpc/react";
 import type { RouterOutputs } from "~/trpc/shared";
-import { downloadAllConfigsForSite, formatDateWithTime } from "~/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { InfoCard } from "../ui/info-card";
+import { Disclosure } from "../ui/disclosure";
+import { Notice } from "../ui/notice";
 import PageHeader from "../ui/page-header";
 import { AddEditClientModal, mapClientForEdit } from "./AddEditClientModal";
-import { ConfigGrid } from "./ConfigGrid";
-import { SiteCard } from "./SiteCard";
+import { ClientConfigPicker } from "./ClientConfigPicker";
+import { ClientOverview } from "./ClientOverview";
+import { ClientSiteTable } from "./ClientSiteTable";
+
+type Site = RouterOutputs["site"]["getAll"][number];
 
 interface ClientDetailProps {
   clientData: RouterOutputs["client"]["get"];
-  sites: RouterOutputs["site"]["getAll"];
+  connections: RouterOutputs["client"]["getConnections"];
+  sites: Site[];
 }
 
-export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
+/** How often the connections are re-read. Agents report once a minute, so more often shows little more. */
+const CONNECTIONS_POLL_MS = 15_000;
+
+export const ClientDetail: FC<ClientDetailProps> = ({ clientData, connections, sites }) => {
+  const { client, configs } = clientData;
   const router = useRouter();
-  const [show, setShowConfig] = useState<"config" | "qr">("qr");
+  const { data: liveConnections, refetch } = api.client.getConnections.useQuery(
+    { id: client.id },
+    { initialData: connections, refetchInterval: CONNECTIONS_POLL_MS },
+  );
+  // Decided once: the section must not close by itself while a new device is being set up.
+  const [neverConnected] = useState(() => connections.every((connection) => !connection.latestHandshake));
 
-  const refresh = () => {
-    router.refresh();
+  const options = {
+    onError: (error: { message: string }) => {
+      toast.error(error.message);
+    },
+    onSuccess: () => {
+      void refetch();
+      router.refresh();
+    },
   };
+  const disable = api.client.disable.useMutation(options);
+  const enable = api.client.enable.useMutation(options);
+  const addToSite = api.client.addToSite.useMutation(options);
+  const removeFromSite = api.client.removeFromSite.useMutation(options);
 
-  const { mutate: disableClient } = api.client.disable.useMutation({ onSuccess: refresh });
-  const { mutate: enableClient } = api.client.enable.useMutation({ onSuccess: refresh });
-  const { mutate: addToSite } = api.client.addToSite.useMutation({ onSuccess: refresh });
-  const { mutate: removeFromSite } = api.client.removeFromSite.useMutation({ onSuccess: refresh });
-
-  async function onEdit() {
-    await NiceModal.show(AddEditClientModal, {
-      client: mapClientForEdit(clientData.client),
-    });
-    router.refresh();
-  }
+  const linkedSiteIds = new Set(client.sites.map((site) => site.id));
+  const sitesInState = (state: "not_deployed" | "removed") => {
+    const ids = new Set(liveConnections.filter((connection) => connection.state === state).map(({ siteId }) => siteId));
+    return sites.filter((site) => ids.has(site.id));
+  };
+  // Nobody waits for a disabled client to get access.
+  const awaitingAccess = client.enabled ? sitesInState("not_deployed").filter((site) => site.publicKey) : [];
+  const awaitingRemoval = sitesInState("removed");
+  const acceptedBy = sites.filter(
+    (site) =>
+      linkedSiteIds.has(site.id) &&
+      liveConnections.some(({ siteId, state }) => siteId === site.id && state !== "not_deployed"),
+  );
 
   return (
     <>
       <PageHeader
-        description={
-          clientData.client.enabled ? (
-            `Owned by ${clientData.client.owner.name ?? clientData.client.owner.email}`
-          ) : (
-            <Badge variant="neutral">Disabled</Badge>
-          )
-        }
+        badge={client.enabled ? null : <Badge>Disabled</Badge>}
         parents={[{ href: "/", label: "Clients" }]}
-        title={clientData.client.name}
+        title={client.name}
       >
-        {clientData.client.enabled && (
-          <Button
-            onClick={() => {
-              setShowConfig(show === "qr" ? "config" : "qr");
-            }}
-            variant="ghost"
-          >
-            {show === "qr" ? "Show configs" : "Show QR codes"}
-          </Button>
-        )}
-        <Button onClick={onEdit} variant="ghost">
-          Edit
-        </Button>
-        {clientData.client.enabled && (
-          <Button
-            onClick={() => {
-              disableClient({ id: clientData.client.id });
-            }}
-            variant="secondary"
-          >
+        {client.enabled ? (
+          <Button disabled={disable.isPending} onClick={() => disable.mutate({ id: client.id })} variant="ghost">
             Disable
           </Button>
-        )}
-        {!clientData.client.enabled && (
-          <Button
-            onClick={() => {
-              enableClient({ id: clientData.client.id });
-            }}
-            variant="default"
-          >
+        ) : (
+          <Button disabled={enable.isPending} onClick={() => enable.mutate({ id: client.id })}>
             Enable
           </Button>
         )}
+        <Button
+          onClick={async () => {
+            await NiceModal.show(AddEditClientModal, { client: mapClientForEdit(client) });
+            options.onSuccess();
+          }}
+          variant="secondary"
+        >
+          Edit client
+        </Button>
       </PageHeader>
 
-      <div className="mb-8">
-        <InfoCard
-          items={[
-            {
-              label: "Created",
-              value: formatDateWithTime(clientData.client.createdAt),
-            },
-            {
-              label: "Created by",
-              value: `${clientData.client.createdBy.name} (${clientData.client.createdBy.email})`,
-            },
-            {
-              label: "Last updated",
-              value: formatDateWithTime(clientData.client.updatedAt),
-            },
-          ]}
-        />
-      </div>
-
-      {clientData.client.enabled && (
+      <div className="flex flex-col gap-8">
         <div className="flex flex-col gap-4">
-          <h2>Sites</h2>
-          {[...sites]
-            .sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1))
-            .map((site) => {
-              const siteConfigs = clientData.configs.find((c) => c.site.id === site.id);
-
-              return siteConfigs ? (
-                <SiteCard
-                  actions={
-                    <div className="flex items-center gap-2">
-                      <Button
-                        onClick={() => {
-                          downloadAllConfigsForSite(clientData.client.id, site.id);
-                        }}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        <ArrowDownTrayIcon />
-                        <span className="hidden sm:inline">Download configs</span>
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          removeFromSite({ clientId: clientData.client.id, siteId: site.id });
-                        }}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        <span className="hidden sm:inline">Remove from site</span>
-                        <span className="sm:hidden">Remove</span>
-                      </Button>
-                    </div>
-                  }
-                  isActive={true}
-                  isInitiallyOpen={false}
-                  key={site.id}
-                  site={site}
-                >
-                  <ConfigGrid clientName={clientData.client.name} configs={siteConfigs.configs} show={show} />
-                </SiteCard>
-              ) : (
-                <SiteCard
-                  actions={
-                    <Button
-                      onClick={() => {
-                        addToSite({ clientId: clientData.client.id, siteId: site.id });
-                      }}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      Add to site
-                    </Button>
-                  }
-                  isActive={false}
-                  key={site.id}
-                  site={site}
-                />
-              );
-            })}
+          <ClientOverview client={client} connections={liveConnections} sites={sites} />
+          {!client.enabled && acceptedBy.length > 0 ? (
+            <Notice title="Disabled, but sites still accept it" tone="warning">
+              <p>
+                Disabling hides this client&apos;s configs. A device that already has one can still connect through{" "}
+                <SiteLinks sites={acceptedBy} />. To cut it off, remove it from each site and deploy that site.
+              </p>
+            </Notice>
+          ) : null}
+          {awaitingAccess.length > 0 || awaitingRemoval.length > 0 ? (
+            <Notice title="Waiting for a deploy" tone="warning">
+              {awaitingAccess.length > 0 ? (
+                <p>
+                  Can&apos;t connect until you deploy <SiteLinks sites={awaitingAccess} />.
+                </p>
+              ) : null}
+              {awaitingRemoval.length > 0 ? (
+                <p>
+                  Can still connect until you deploy <SiteLinks sites={awaitingRemoval} />.
+                </p>
+              ) : null}
+            </Notice>
+          ) : null}
         </div>
-      )}
+
+        {client.enabled && configs.length > 0 ? (
+          <Disclosure
+            defaultOpen={neverConnected}
+            description="QR code or config file. Both contain this client's private key."
+            title="Set up a device"
+          >
+            <ClientConfigPicker configs={configs} />
+          </Disclosure>
+        ) : null}
+
+        <section>
+          <h2 className="mb-3">Sites</h2>
+          <ClientSiteTable
+            busy={addToSite.isPending || removeFromSite.isPending}
+            connections={liveConnections}
+            linkedSiteIds={linkedSiteIds}
+            onAdd={(site) => addToSite.mutate({ clientId: client.id, siteId: site.id })}
+            onRemove={(site) => removeFromSite.mutate({ clientId: client.id, siteId: site.id })}
+            sites={sites}
+          />
+        </section>
+      </div>
     </>
   );
 };
+
+/** "Cabin, Studio and Home office", each linking to its page, where it can be deployed. */
+const SiteLinks: FC<{ sites: Site[] }> = ({ sites }) =>
+  sites.map((site, index): ReactNode => {
+    const separator = index === 0 ? "" : index === sites.length - 1 ? " and " : ", ";
+    return (
+      <Fragment key={site.id}>
+        {separator}
+        <NextLink className="font-medium text-accent underline-offset-4 hover:underline" href={`/sites/${site.id}`}>
+          {site.name}
+        </NextLink>
+      </Fragment>
+    );
+  });

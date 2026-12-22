@@ -109,3 +109,45 @@ describe("clientRouter key validation", () => {
     expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
   });
 });
+
+describe("clientRouter get", () => {
+  function setup() {
+    const site = { DNS: null, endpointAddress: "a.example.com", id: 1, localAddresses: "", piholeDNS: null };
+    const client = {
+      enabled: true,
+      id: 4,
+      privateKey: PRIVATE_KEY,
+      sites: [
+        { ...site, name: "Enrolled", publicKey: PUBLIC_KEY },
+        { ...site, id: 2, name: "Not enrolled", publicKey: null },
+      ],
+    };
+    const db = {
+      client: { findFirstOrThrow: vi.fn().mockResolvedValue(client) },
+      settings: { findMany: vi.fn().mockResolvedValue([{ name: "wg_network", value: "172.16.0.0/16" }]) },
+      user: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+    return { caller: createCaller(db), db };
+  }
+
+  test("returns no configs for a site without a public key", async () => {
+    const { caller } = setup();
+
+    const { configs } = await caller.get({ id: 4 });
+
+    expect(configs.map(({ site }) => site.id)).toEqual([1]);
+  });
+
+  test("asks the database to omit site private keys and select only name and email of people", async () => {
+    const { caller, db } = setup();
+
+    await caller.get({ id: 4 });
+
+    const person = { select: { email: true, name: true } };
+    expect(db.client.findFirstOrThrow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: { createdBy: person, owner: person, sites: { omit: { privateKey: true } } },
+      }),
+    );
+  });
+});

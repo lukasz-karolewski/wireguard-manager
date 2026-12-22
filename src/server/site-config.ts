@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 
 import type { Client, PrismaClient, Settings, Site } from "~/generated/prisma/client";
+import type { ReleaseStatus } from "~/lib/release-status";
 import { assignSiteClientCIDR, compute_hash, generateCIDR, generateWgServerConfig } from "~/server/utils/common";
 
 /**
@@ -65,6 +66,22 @@ export interface ExpectedPeer {
   publicKey: string | null;
 }
 
+/**
+ * Filter for the releases that count as "on the site": what it runs, or is about to. A failed or rolled back
+ * release never took effect.
+ */
+export const effectiveReleases = {
+  status: { notIn: ["failed", "rolled_back"] satisfies ReleaseStatus[] },
+};
+
+/** The address a client has inside the tunnel when it connects through a site. */
+export const clientTunnelAddress = (wgNetwork: string, siteId: number, clientId: number) =>
+  assignSiteClientCIDR(wgNetwork, siteId, clientId).replace("/32", "");
+
+/** Whether a rendered config lists the owner of this public key as a peer. */
+export const configHasPeer = (config: string, publicKey: string | null) =>
+  config.split("\n").includes(`PublicKey = ${publicKey}`);
+
 /** Everyone a site should be linked to: the other sites, then its clients. Carries no private keys. */
 export function expectedPeers(
   wgNetwork: string,
@@ -72,8 +89,7 @@ export function expectedPeers(
   otherSites: Site[],
   deployedConfig: string,
 ): ExpectedPeer[] {
-  const deployedLines = new Set(deployedConfig.split("\n"));
-  const isDeployed = (publicKey: string | null) => deployedLines.has(`PublicKey = ${publicKey}`);
+  const isDeployed = (publicKey: string | null) => configHasPeer(deployedConfig, publicKey);
   return [
     ...otherSites.map((other) => ({
       address: generateCIDR(wgNetwork, other.id, 0, "24"),
@@ -85,7 +101,7 @@ export function expectedPeers(
       publicKey: other.publicKey,
     })),
     ...site.clients.map((client) => ({
-      address: assignSiteClientCIDR(wgNetwork, site.id, client.id).replace("/32", ""),
+      address: clientTunnelAddress(wgNetwork, site.id, client.id),
       deployed: isDeployed(client.publicKey),
       enabled: client.enabled,
       id: client.id,
