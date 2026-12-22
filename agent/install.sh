@@ -109,6 +109,8 @@ main() {
   local bin_dir="$root/usr/local/bin" unit_dir="$root/etc/systemd/system" conf_dir="$root/etc/wg-agent"
   mkdir -p "$bin_dir" "$unit_dir"
   install -m 0755 "$tmp/$bin_asset" "$bin_dir/wg-agent"
+  # Kept by an unconfirmed automatic update; it must not replace the version installed here.
+  rm -f "$bin_dir/wg-agent.prev"
   install -m 0644 "$tmp/$unit_asset" "$unit_dir/wg-agent.service"
   systemctl daemon-reload
   say "Installed wg-agent $("$bin_dir/wg-agent" version)"

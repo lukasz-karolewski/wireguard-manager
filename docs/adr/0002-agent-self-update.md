@@ -1,0 +1,39 @@
+# ADR 0002: Agents update themselves from GitHub releases
+
+- Status: Accepted
+- Date: 2026-12-22
+
+## Context
+
+[ADR 0001](0001-agent-based-config-distribution.md) left self-update out of the first agent version: upgrading
+meant running the installer on every site. Every push to `master` that touches `agent/` now publishes a release,
+so sites fall behind quickly. A site is often remote, and a broken agent there needs console access to fix.
+
+## Decision
+
+- **The agent pulls.** It asks GitHub for the latest release, within an hour of starting and then about every six
+  hours, at random times so that sites don't all update at once. The master is not involved.
+- **It only moves forward, within a major version.** A breaking agent change gets a new major version, which has
+  to be installed by hand. Agents can therefore be newer than the master and must keep working with older ones.
+- **Downloads are checked** against the release's `SHA256SUMS`, and the binary must run on the site and report the
+  expected version before it replaces the installed one.
+- **It updates only while connected** to the master and not during a config apply. WireGuard runs in the kernel,
+  so the tunnel stays up while the agent restarts.
+- **A new version has to prove itself.** The previous binary is kept as `wg-agent.prev`. The update is confirmed
+  when the master accepts a periodic status report, about a minute after connecting. Otherwise:
+  - if that doesn't happen within 5 minutes, the new version restores the previous one itself;
+  - if it crashes, `wg-agent.prev` restores itself: systemd runs its `update-guard` before every start, and it
+    allows an unconfirmed version three starts. Starts are counted because a Raspberry Pi has no reliable clock
+    at boot.
+- **A version that was rolled back is retried after a day**, because the cause may have been the master being down.
+- **It is on by default** and can be turned off per site with `WG_AGENT_AUTO_UPDATE=off` in a systemd drop-in,
+  which survives upgrades and re-enrollment.
+
+## Consequences
+
+- Merging a change to `agent/` rolls it out to every site, as root, without another approval. The trust is the same
+  as piping the installer into `sudo bash`, but it is now exercised continuously. `SHA256SUMS` comes from the same
+  release, so it catches corruption, not a compromised GitHub account; signing releases with a key kept outside
+  GitHub would.
+- Only the binary is updated. Changes to `wg-agent.service` still need the installer.
+- A rollback is visible in the site's journal and as an unchanged version in the UI, not as an error there.

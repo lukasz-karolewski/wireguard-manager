@@ -85,7 +85,9 @@ export const AgentStatusCard: FC<Props> = ({ actions, onRollbackTimeoutChange, s
         <RollbackTimeoutForm onSave={onRollbackTimeoutChange} seconds={status.rollbackTimeoutSeconds} />
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-caption text-ink-muted">Upgrade the agent (run on the site)</span>
+          <span className="text-caption text-ink-muted">
+            The agent updates itself. To upgrade it now, or if it is older than agent-v0.1.3, run this on the site
+          </span>
           <CopyableCommand command={AGENT_UPGRADE_COMMAND} copyLabel="Copy upgrade command" />
         </div>
       </Card>

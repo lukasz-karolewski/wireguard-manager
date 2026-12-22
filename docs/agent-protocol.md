@@ -139,6 +139,9 @@ Responses: `204` (no body) on success; `400` if the body fails validation. The m
 (`applied` → `applied`, `failed` → `failed`, `rolled_back` → `rolled_back`). When a release is applied, the
 site's older releases still `pending` become `superseded`: they were never applied and never will be.
 
+Agents update themselves (see [ADR 0002](adr/0002-agent-self-update.md)) and so can be newer than the master. A
+new agent version must keep working with older masters; a change that can't needs a new major agent version.
+
 The agent POSTs status on every SSE connect, after every apply attempt (including rollback), and periodically
 (default every 60 s).
 

@@ -108,10 +108,13 @@ name="re-run on an enrolled site upgrades without touching keys"
 setup
 mkdir -p "$root/etc/wg-agent"
 echo '{}' >"$root/etc/wg-agent/agent.json"
+mkdir -p "$root/usr/local/bin"
+touch "$root/usr/local/bin/wg-agent.prev"
 run_installer || fail "$name: exit $?: $(cat "$out")"
 refute_log "wg-agent key"
 assert_log "systemctl restart wg-agent.service"
 assert_out "PUBKEY-existing"
+[ ! -e "$root/usr/local/bin/wg-agent.prev" ] || fail "$name: leftover of an automatic update kept"
 assert_out "v9.9.9"
 
 name="WG_AGENT_VERSION pins a release tag"

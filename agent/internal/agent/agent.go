@@ -41,6 +41,17 @@ type Options struct {
 	RollbackTimeout time.Duration
 	// ConnectTimeout bounds dialing + waiting for SSE response headers (default 15s).
 	ConnectTimeout time.Duration
+
+	// Updater replaces the agent binary (nil: no update support).
+	Updater Updater
+	// AutoUpdate makes the agent look for new versions by itself. An update that is already installed is
+	// confirmed or rolled back either way.
+	AutoUpdate bool
+	// UpdateInterval: time between update checks (default 6h). The first check comes within an hour, or
+	// within UpdateInterval if that is shorter.
+	UpdateInterval time.Duration
+	// UpdateConfirmTimeout: how long a newly installed version has to prove itself (default 5m).
+	UpdateConfirmTimeout time.Duration
 }
 
 // Agent runs the reconcile loop. Create with New, start with Run.
@@ -59,6 +70,13 @@ type Agent struct {
 	// Only touched from the Run goroutine.
 	state            state
 	watchdogDeadline time.Time
+	updateDeadline   time.Time // zero unless an update is waiting to be confirmed
+
+	updater              Updater
+	autoUpdate           bool
+	updateInterval       time.Duration
+	updateConfirmTimeout time.Duration
+	stagedUpdates        chan string // versions ready to install
 }
 
 // state is persisted to /etc/wg-agent/state.json.
@@ -92,6 +110,8 @@ func New(o Options) *Agent {
 	def(&o.StatusInterval, 60*time.Second)
 	def(&o.RollbackTimeout, o.Config.RollbackTimeout())
 	def(&o.ConnectTimeout, 15*time.Second)
+	def(&o.UpdateInterval, 6*time.Hour)
+	def(&o.UpdateConfirmTimeout, 5*time.Minute)
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
@@ -113,6 +133,12 @@ func New(o Options) *Agent {
 		idleTimeout:     o.IdleTimeout,
 		statusInterval:  o.StatusInterval,
 		rollbackTimeout: o.RollbackTimeout,
+
+		updater:              o.Updater,
+		autoUpdate:           o.AutoUpdate,
+		updateInterval:       o.UpdateInterval,
+		updateConfirmTimeout: o.UpdateConfirmTimeout,
+		stagedUpdates:        make(chan string),
 	}
 }
 
@@ -123,17 +149,27 @@ func (a *Agent) bakPath() string  { return a.cfg.WireGuardConfigPath() + ".bak" 
 // re-established through the new config, which confirms the apply.
 var errReconnect = errors.New("reconnecting to confirm apply")
 
-// Run blocks until ctx is cancelled.
+// Run blocks until ctx is cancelled, or returns ErrRestart when the agent
+// binary was replaced and the process must be restarted.
 func (a *Agent) Run(ctx context.Context) error {
 	a.loadState()
 	if a.state.Pending != nil {
 		a.log.Warn("resuming unconfirmed apply; watchdog restarted", "releaseId", a.state.Pending.ReleaseID)
 		a.watchdogDeadline = time.Now().Add(a.rollbackTimeout)
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a.startUpdates(ctx)
 	for {
 		err := a.session(ctx)
+		if errors.Is(err, ErrRestart) {
+			return err
+		}
 		if ctx.Err() != nil {
 			return nil
+		}
+		if a.updateExpired() {
+			return ErrRestart
 		}
 		delay := time.Duration(0)
 		switch {
@@ -246,11 +282,20 @@ func (a *Agent) session(ctx context.Context) error {
 			}
 			return err
 		case <-idleCheck.C:
+			if a.updateExpired() {
+				return ErrRestart
+			}
 			if activity.idleFor() > a.idleTimeout {
 				return fmt.Errorf("no data from master for %s", a.idleTimeout)
 			}
 		case <-statusTick.C:
-			a.reportStatus(sctx)
+			if a.reportStatus(sctx) {
+				a.confirmUpdate()
+			}
+		case version := <-a.stagedUpdates:
+			if a.installUpdate(version) {
+				return ErrRestart
+			}
 		case ev := <-events:
 			if err := a.reconcile(sctx, ev); err != nil {
 				return err
@@ -387,8 +432,9 @@ func (a *Agent) rollback(ctx context.Context) {
 	a.saveState()
 }
 
-// reportStatus posts the current status, including fresh drift and peers.
-func (a *Agent) reportStatus(ctx context.Context) {
+// reportStatus posts the current status, including fresh drift and peers, and
+// reports whether the master accepted it.
+func (a *Agent) reportStatus(ctx context.Context) bool {
 	s := protocol.Status{
 		AgentVersion:       a.version,
 		AppliedReleaseID:   a.state.AppliedReleaseID,
@@ -401,7 +447,9 @@ func (a *Agent) reportStatus(ctx context.Context) {
 	}
 	if err := a.client.PostStatus(ctx, s); err != nil {
 		a.log.Warn("status report failed", "err", err)
+		return false
 	}
+	return true
 }
 
 // drift compares the on-disk config (key stripped) with the applied hash.

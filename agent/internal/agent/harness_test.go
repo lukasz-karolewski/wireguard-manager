@@ -39,7 +39,8 @@ type fakeMaster struct {
 	desired      int
 	reachable    bool
 	unauthorized bool
-	failConnects int // respond 503 to this many upcoming SSE connects
+	rejectStatus bool // respond 400 to status posts
+	failConnects int  // respond 503 to this many upcoming SSE connects
 	silent       bool
 	connects     int
 	streams      map[int]chan protocol.ReleaseEvent
@@ -185,8 +186,15 @@ func (m *fakeMaster) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.mu.Lock()
-	m.statuses = append(m.statuses, s)
+	reject := m.rejectStatus
+	if !reject {
+		m.statuses = append(m.statuses, s)
+	}
 	m.mu.Unlock()
+	if reject {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	select {
 	case m.statusCh <- s:
 	default:
@@ -340,12 +348,16 @@ type testEnv struct {
 	master *fakeMaster
 	sys    *fakeSystem
 	cancel context.CancelFunc
-	done   chan error
+	done   chan error // receives Run's result once
 }
 
 type envOptions struct {
 	rollbackTimeout time.Duration
 	idleTimeout     time.Duration
+
+	updater              agent.Updater
+	autoUpdate           bool
+	updateConfirmTimeout time.Duration
 }
 
 // newEnv prepares a site as `wg-agent enroll` leaves it: private key in
@@ -382,6 +394,11 @@ func startAgent(t *testing.T, m *fakeMaster, sys *fakeSystem, o envOptions) *tes
 		IdleTimeout:     o.idleTimeout,
 		StatusInterval:  100 * time.Millisecond,
 		RollbackTimeout: o.rollbackTimeout,
+
+		Updater:              o.updater,
+		AutoUpdate:           o.autoUpdate,
+		UpdateInterval:       20 * time.Millisecond,
+		UpdateConfirmTimeout: o.updateConfirmTimeout,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	env := &testEnv{master: m, sys: sys, cancel: cancel, done: make(chan error, 1)}
@@ -396,6 +413,19 @@ func (e *testEnv) stop() {
 	case <-e.done:
 	case <-time.After(5 * time.Second):
 		panic("agent did not stop")
+	}
+}
+
+// waitExit returns what Run returned by itself.
+func (e *testEnv) waitExit(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-e.done:
+		e.done <- err // for stop
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent did not exit")
+		return nil
 	}
 }
 

@@ -72,7 +72,8 @@ Every site — including the hub host the app runs on — runs a small **agent**
 
 - Go, static binaries for linux/arm64 and linux/amd64 (sites are typically Raspberry Pi on Ubuntu + systemd),
   living in this repo, built and attached to GitHub releases by CI. Runs as root.
-- No self-update in v1; UI shows agent version and a copyable upgrade command.
+- The UI shows the agent version and a copyable upgrade command. Originally there was no self-update; since
+  2026-12-22 the agent updates itself, see [ADR 0002](0002-agent-self-update.md).
 
 ### Data model
 
