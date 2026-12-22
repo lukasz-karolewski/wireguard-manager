@@ -3,14 +3,14 @@
 import NiceModal from "@ebay/nice-modal-react";
 import NextLink from "next/link";
 import { useRouter } from "next/navigation";
-import { type FC, Fragment, type ReactNode, useState } from "react";
+import { type FC, Fragment, type ReactNode } from "react";
 import { toast } from "react-hot-toast";
 
 import { api } from "~/trpc/react";
 import type { RouterOutputs } from "~/trpc/shared";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Disclosure } from "../ui/disclosure";
+import { Card } from "../ui/card";
 import { Notice } from "../ui/notice";
 import PageHeader from "../ui/page-header";
 import { AddEditClientModal, mapClientForEdit } from "./AddEditClientModal";
@@ -36,8 +36,6 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, connections, s
     { id: client.id },
     { initialData: connections, refetchInterval: CONNECTIONS_POLL_MS },
   );
-  // Decided once: the section must not close by itself while a new device is being set up.
-  const [neverConnected] = useState(() => connections.every((connection) => !connection.latestHandshake));
 
   const options = {
     onError: (error: { message: string }) => {
@@ -122,13 +120,12 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, connections, s
         </div>
 
         {client.enabled && configs.length > 0 ? (
-          <Disclosure
-            defaultOpen={neverConnected}
-            description="QR code or config file. Both contain this client's private key."
-            title="Set up a device"
-          >
-            <ClientConfigPicker configs={configs} />
-          </Disclosure>
+          <section>
+            <h2 className="mb-3">Set up a device</h2>
+            <Card>
+              <ClientConfigPicker clientId={client.id} configs={configs} />
+            </Card>
+          </section>
         ) : null}
 
         <section>

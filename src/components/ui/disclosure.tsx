@@ -7,15 +7,14 @@ import { cardClassName } from "./card";
 interface DisclosureProps {
   children: ReactNode;
   className?: string;
-  defaultOpen?: boolean;
   /** One line saying what is inside, readable without opening it. */
   description?: ReactNode;
   title: string;
 }
 
 /** A card that stays closed until asked for: for details that are needed rarely. */
-export const Disclosure: FC<DisclosureProps> = ({ children, className, defaultOpen = false, description, title }) => (
-  <details className={cn(cardClassName, "group", className)} open={defaultOpen}>
+export const Disclosure: FC<DisclosureProps> = ({ children, className, description, title }) => (
+  <details className={cn(cardClassName, "group", className)}>
     <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-5 py-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
       <ChevronRightIcon
         aria-hidden="true"

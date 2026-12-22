@@ -3,7 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { RouterOutputs } from "~/trpc/shared";
+import { downloadAllConfigsForSite } from "~/utils";
 import { ClientConfigPicker } from "./ClientConfigPicker";
+
+vi.mock("~/utils", () => ({ downloadAllConfigsForSite: vi.fn() }));
 
 type Configs = RouterOutputs["client"]["get"]["configs"];
 
@@ -33,7 +36,7 @@ afterEach(() => {
 
 describe("ClientConfigPicker", () => {
   test("starts on the default site with local-only traffic and the device's DNS", () => {
-    render(<ClientConfigPicker configs={configs} />);
+    render(<ClientConfigPicker clientId={7} configs={configs} />);
 
     expect(select(/connect through/i)).toHaveValue("2");
     expect(select(/send through/i)).toHaveValue("local");
@@ -47,7 +50,7 @@ describe("ClientConfigPicker", () => {
     [/^DNS/, "pihole", "config 2 localOnlyPiholeDNS"],
   ])("changing %s to %s changes the config text", async (name, value, expected) => {
     const user = userEvent.setup();
-    render(<ClientConfigPicker configs={configs} />);
+    render(<ClientConfigPicker clientId={7} configs={configs} />);
 
     await user.selectOptions(select(name), value);
 
@@ -55,20 +58,20 @@ describe("ClientConfigPicker", () => {
   });
 
   test("offers only the DNS choices that have a config", () => {
-    render(<ClientConfigPicker configs={[entry(1, "Cabin", WITH_DNS)]} />);
+    render(<ClientConfigPicker clientId={7} configs={[entry(1, "Cabin", WITH_DNS)]} />);
 
     expect(dnsChoices()).toEqual(["Keep the device's own", "The site's DNS server"]);
   });
 
   test("hides the DNS choice when the site has no DNS configs", () => {
-    render(<ClientConfigPicker configs={[entry(1, "Cabin", BASIC)]} />);
+    render(<ClientConfigPicker clientId={7} configs={[entry(1, "Cabin", BASIC)]} />);
 
     expect(screen.queryByLabelText(/^DNS/)).not.toBeInTheDocument();
   });
 
   test("falls back to the device's DNS on a site lacking the chosen one", async () => {
     const user = userEvent.setup();
-    render(<ClientConfigPicker configs={[entry(1, "Cabin", WITH_DNS), configs[1]!]} />);
+    render(<ClientConfigPicker clientId={7} configs={[entry(1, "Cabin", WITH_DNS), configs[1]!]} />);
 
     await user.selectOptions(select(/^DNS/), "pihole");
     await user.selectOptions(select(/connect through/i), "1");
@@ -89,11 +92,21 @@ describe("ClientConfigPicker", () => {
       vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
         filename = this.download;
       });
-      render(<ClientConfigPicker configs={[entry(1, siteName, BASIC)]} />);
+      render(<ClientConfigPicker clientId={7} configs={[entry(1, siteName, BASIC)]} />);
 
-      await user.click(screen.getByRole("button", { name: /^download/i }));
+      await user.click(screen.getByRole("button", { name: /\.conf$/ }));
 
       expect(filename).toMatch(/^[a-zA-Z0-9_=+.-]{1,15}\.conf$/);
     },
   );
+
+  test("downloads every variant for the chosen site as a zip", async () => {
+    const user = userEvent.setup();
+    render(<ClientConfigPicker clientId={7} configs={configs} />);
+
+    await user.selectOptions(select(/connect through/i), "1");
+    await user.click(screen.getByRole("button", { name: /all variants/i }));
+
+    expect(downloadAllConfigsForSite).toHaveBeenCalledWith(7, 1);
+  });
 });

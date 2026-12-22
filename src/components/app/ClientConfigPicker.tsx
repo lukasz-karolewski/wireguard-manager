@@ -7,6 +7,7 @@ import { toast } from "react-hot-toast";
 
 import { ClientConfigType } from "~/server/utils/types";
 import type { RouterOutputs } from "~/trpc/shared";
+import { downloadAllConfigsForSite } from "~/utils";
 import { Button } from "../ui/button";
 import FormField from "../ui/form-field";
 import { Select } from "../ui/select";
@@ -52,8 +53,13 @@ function download(filename: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
+interface Props {
+  clientId: number;
+  configs: RouterOutputs["client"]["get"]["configs"];
+}
+
 /** Builds the one config a device needs from three plain choices, as a QR code to scan or a file to import. */
-export const ClientConfigPicker: FC<{ configs: RouterOutputs["client"]["get"]["configs"] }> = ({ configs }) => {
+export const ClientConfigPicker: FC<Props> = ({ clientId, configs }) => {
   const [siteId, setSiteId] = useState(() => (configs.find(({ site }) => site.isDefault) ?? configs[0])?.site.id);
   const [traffic, setTraffic] = useState<Traffic>("local");
   const [preferredDns, setDns] = useState<Dns>("device");
@@ -101,6 +107,15 @@ export const ClientConfigPicker: FC<{ configs: RouterOutputs["client"]["get"]["c
           <Button onClick={() => download(filename, config)} variant="secondary">
             <ArrowDownTrayIcon />
             Download {filename}
+          </Button>
+          <Button
+            onClick={() => {
+              void downloadAllConfigsForSite(clientId, selected.site.id);
+            }}
+            title={`Every traffic and DNS variant for ${selected.site.name}`}
+            variant="secondary"
+          >
+            Download all variants (.zip)
           </Button>
           <Button
             onClick={() => {

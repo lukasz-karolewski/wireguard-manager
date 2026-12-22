@@ -66,16 +66,10 @@ describe("ClientDetail", () => {
     vi.clearAllMocks();
   });
 
-  test("opens device setup for a client that never connected", () => {
+  test("shows device setup without having to open anything", () => {
     renderDetail();
 
-    expect(screen.getByRole("button", { name: "Copy config" })).toBeVisible();
-  });
-
-  test("keeps device setup closed once the client has connected", () => {
-    renderDetail({ connections: [connection("idle", 1, new Date("2026-12-10T00:00:00Z"))] });
-
-    expect(screen.getByRole("button", { name: "Copy config" })).not.toBeVisible();
+    expect(screen.getByLabelText("Connect through")).toBeVisible();
   });
 
   test.each([
