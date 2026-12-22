@@ -21,7 +21,9 @@ so sites fall behind quickly. A site is often remote, and a broken agent there n
   so the tunnel stays up while the agent restarts.
 - **A new version has to prove itself.** The previous binary is kept as `wg-agent.prev`. The update is confirmed
   when the master accepts a periodic status report, about a minute after connecting. Otherwise:
-  - if that doesn't happen within 5 minutes, the new version restores the previous one itself;
+  - if that doesn't happen within 5 minutes, the new version restores the previous one itself. It gets a little
+    longer when the master only just came back, or when a bad config was what cut the master off;
+  - if its main loop hangs, a separate timer in the same process does the same after about 15 minutes;
   - if it crashes, `wg-agent.prev` restores itself: systemd runs its `update-guard` before every start, and it
     allows an unconfirmed version three starts. Starts are counted because a Raspberry Pi has no reliable clock
     at boot.
@@ -35,5 +37,8 @@ so sites fall behind quickly. A site is often remote, and a broken agent there n
   as piping the installer into `sudo bash`, but it is now exercised continuously. `SHA256SUMS` comes from the same
   release, so it catches corruption, not a compromised GitHub account; signing releases with a key kept outside
   GitHub would.
+- Once confirmed, the previous binary is gone. A version that only fails later (for example on its first config
+  apply) is not rolled back: it is replaced by the next release if it stays up long enough to check, and otherwise
+  needs the installer.
 - Only the binary is updated. Changes to `wg-agent.service` still need the installer.
 - A rollback is visible in the site's journal and as an unchanged version in the UI, not as an error there.

@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +53,8 @@ type Options struct {
 	UpdateInterval time.Duration
 	// UpdateConfirmTimeout: how long a newly installed version has to prove itself (default 5m).
 	UpdateConfirmTimeout time.Duration
+	// Exit ends the process when a new version hangs (default os.Exit).
+	Exit func(code int)
 }
 
 // Agent runs the reconcile loop. Create with New, start with Run.
@@ -77,6 +80,7 @@ type Agent struct {
 	updateInterval       time.Duration
 	updateConfirmTimeout time.Duration
 	stagedUpdates        chan string // versions ready to install
+	exit                 func(code int)
 }
 
 // state is persisted to /etc/wg-agent/state.json.
@@ -112,6 +116,9 @@ func New(o Options) *Agent {
 	def(&o.ConnectTimeout, 15*time.Second)
 	def(&o.UpdateInterval, 6*time.Hour)
 	def(&o.UpdateConfirmTimeout, 5*time.Minute)
+	if o.Exit == nil {
+		o.Exit = os.Exit
+	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
@@ -139,6 +146,7 @@ func New(o Options) *Agent {
 		updateInterval:       o.UpdateInterval,
 		updateConfirmTimeout: o.UpdateConfirmTimeout,
 		stagedUpdates:        make(chan string),
+		exit:                 o.Exit,
 	}
 }
 
@@ -246,7 +254,9 @@ func (a *Agent) session(ctx context.Context) error {
 		a.state.Pending = nil
 		a.saveState()
 	}
-	a.reportStatus(sctx)
+	if a.reportStatus(sctx) {
+		a.extendUpdateDeadline(2 * a.statusInterval) // it works so far: let it reach the periodic report that confirms it
+	}
 
 	activity := &activityReader{r: body}
 	activity.touch()
@@ -430,6 +440,7 @@ func (a *Agent) rollback(ctx context.Context) {
 	a.state.Error = msg
 	a.state.Pending = nil
 	a.saveState()
+	a.extendUpdateDeadline(a.updateConfirmTimeout) // the config cut the master off, not the agent version
 }
 
 // reportStatus posts the current status, including fresh drift and peers, and

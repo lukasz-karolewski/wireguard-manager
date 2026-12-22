@@ -33,9 +33,37 @@ func (a *Agent) startUpdates(ctx context.Context) {
 	if a.updater.Pending() {
 		a.log.Info("running a new agent version; waiting to confirm it", "version", a.version)
 		a.updateDeadline = time.Now().Add(a.updateConfirmTimeout)
+		go a.superviseUpdate(ctx)
 	}
 	if a.autoUpdate {
 		go a.checkForUpdates(ctx)
+	}
+}
+
+// superviseUpdate rolls an unconfirmed version back when the run loop doesn't,
+// because it hangs or keeps extending the deadline. It leaves room for one
+// config apply and its rollback.
+func (a *Agent) superviseUpdate(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(3*a.updateConfirmTimeout + a.rollbackTimeout):
+	}
+	if !a.updater.Pending() {
+		return
+	}
+	a.log.Error("new agent version is stuck; giving up on it")
+	if err := a.updater.Rollback(); err != nil {
+		a.log.Error("roll back agent update", "err", err)
+		return
+	}
+	a.exit(1) // the run loop may be blocked, so it can't be asked to stop
+}
+
+// extendUpdateDeadline gives an unconfirmed version at least d from now.
+func (a *Agent) extendUpdateDeadline(d time.Duration) {
+	if t := time.Now().Add(d); !a.updateDeadline.IsZero() && t.After(a.updateDeadline) {
+		a.updateDeadline = t
 	}
 }
 

@@ -162,3 +162,64 @@ func TestRollsBackNewVersionWhoseStatusTheMasterRejects(t *testing.T) {
 		t.Fatalf("calls = %v", u.calls)
 	}
 }
+
+func TestMasterReturningJustBeforeTheDeadlineDoesNotCauseARollback(t *testing.T) {
+	m, sys := newEnv(t)
+	m.SetReachable(false)
+	u := &fakeUpdater{pending: true}
+	startAgent(t, m, sys, envOptions{updater: u, updateConfirmTimeout: 400 * time.Millisecond})
+
+	time.Sleep(330 * time.Millisecond) // less than one 100ms status interval before the deadline
+	m.SetReachable(true)
+	eventually(t, "confirmation", func() bool { return u.called("confirm") })
+	if u.called("rollback") {
+		t.Fatal("rolled back a working version")
+	}
+}
+
+func TestBadConfigDoesNotRollBackTheAgentVersion(t *testing.T) {
+	m, sys := newEnv(t)
+	m.AddRelease(fixtureRelease(t))
+	good := sys.File(confPath)
+	sys.onApply = func(conf string) error {
+		m.SetReachable(conf == good) // release 43 cuts the master off
+		return nil
+	}
+	m.AddRelease(makeRelease(43, base(t)+"\n[Peer]\nPublicKey = cGhvbmU=\nAllowedIPs = 10.13.1.5/32\n"))
+	u := &fakeUpdater{pending: true}
+	startAgent(t, m, sys, envOptions{
+		updater: u, updateConfirmTimeout: 300 * time.Millisecond, rollbackTimeout: 600 * time.Millisecond,
+	})
+
+	m.WaitStatus(resultFor(protocol.ResultRolledBack, 43))
+	eventually(t, "confirmation", func() bool { return u.called("confirm") })
+	if u.called("rollback") {
+		t.Fatal("rolled back a working agent version because of a bad config")
+	}
+}
+
+func TestRollsBackNewVersionThatHangs(t *testing.T) {
+	m, sys := newEnv(t)
+	m.AddRelease(fixtureRelease(t))
+	unblock := make(chan struct{})
+	sys.onApply = func(string) error {
+		<-unblock
+		return nil
+	}
+	u := &fakeUpdater{pending: true}
+	exited := make(chan int, 1)
+	startAgent(t, m, sys, envOptions{
+		updater: u, updateConfirmTimeout: 50 * time.Millisecond, rollbackTimeout: 50 * time.Millisecond,
+		exit: func(code int) { exited <- code },
+	})
+	t.Cleanup(func() { close(unblock) }) // before the agent is stopped
+
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a hanging version was not rolled back")
+	}
+	if !u.called("rollback") {
+		t.Fatalf("calls = %v", u.calls)
+	}
+}

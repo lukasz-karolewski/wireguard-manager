@@ -103,7 +103,10 @@ type failed struct {
 // New loads the update state. A pending update to another version than the
 // running one never took effect (or was replaced by hand) and is forgotten.
 func New(o Options) *Updater {
-	u := open(o)
+	u, err := open(o)
+	if err != nil {
+		u.log.Warn("ignoring unreadable update state", "err", err)
+	}
 	if p := u.state.Pending; p != nil && p.To != u.version {
 		u.log.Warn("discarding unfinished agent update", "to", p.To, "running", u.version)
 		u.state.Pending = nil
@@ -115,7 +118,8 @@ func New(o Options) *Updater {
 	return u
 }
 
-func open(o Options) *Updater {
+// open returns a usable Updater with empty state along with any error reading the state.
+func open(o Options) (*Updater, error) {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
@@ -144,10 +148,10 @@ func open(o Options) *Updater {
 		err = json.Unmarshal(raw, &u.state)
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		u.log.Warn("ignoring unreadable update state", "err", err)
 		u.state = state{}
+		return u, err
 	}
-	return u
+	return u, nil
 }
 
 func (u *Updater) statePath() string    { return filepath.Join(u.dir, "update.json") }
@@ -406,7 +410,15 @@ func (u *Updater) rollback() error {
 // restores that binary when the new version was started maxStarts times
 // without being confirmed, i.e. when it crashes before it can roll back itself.
 func Guard(o Options) error {
-	u := open(o)
+	u, err := open(o)
+	if err != nil {
+		// There may be an unconfirmed update that can't be tracked; this binary is known to work.
+		u.log.Error("unreadable update state; restoring the previous agent", "err", err)
+		if err := os.Rename(u.previousPath(), u.exe); err != nil {
+			return err
+		}
+		return u.save()
+	}
 	p := u.state.Pending
 	if p == nil {
 		u.removePrevious() // left behind by a confirm that was cut short

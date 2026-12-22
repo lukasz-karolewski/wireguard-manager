@@ -86,9 +86,10 @@ six hours, verifies the download against `SHA256SUMS`, and restarts into it. The
 outbound HTTPS to `api.github.com`, `github.com` and `release-assets.githubusercontent.com`.
 
 - **Agents older than `agent-v0.1.3` can't do this yet**: upgrade them once by hand, as below.
-- **If the new version doesn't work**, meaning it crashes or can't report to wireguard-manager within 5 minutes,
-  the previous one is restored and the new one is left alone for a day. `journalctl -u wg-agent` shows why. The
-  site page shows the version that is running.
+- **If the new version doesn't work at first**, meaning it crashes on start or can't report to wireguard-manager
+  within about 5 minutes, the previous one is restored and the new one is left alone for a day.
+  `journalctl -u wg-agent` shows why. The site page shows the version that is running. A version that has reported
+  for about a minute is kept, so a problem that only appears later needs a new release or the installer.
 - **Major versions** (`agent-v0.x` to `agent-v1.x`) are never installed automatically.
 - **Changes to `wg-agent.service`** are not picked up; re-run the installer on each site when a release has one.
 

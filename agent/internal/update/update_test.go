@@ -288,6 +288,19 @@ func TestConfirmIsRetriedWhenTheStateCannotBeWritten(t *testing.T) {
 	s.assertNoPrevious()
 }
 
+func TestGuardRestoresPreviousWhenTheStateIsUnreadable(t *testing.T) {
+	s := newSite(t)
+	s.update()
+	if err := os.WriteFile(filepath.Join(s.dir, "update.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Guard(s.options(oldVersion)); err != nil {
+		t.Fatal(err)
+	}
+	s.assertInstalled(oldVersion)
+	s.check(New(s.options(oldVersion)), newVersion)
+}
+
 func TestCorruptStateIsIgnored(t *testing.T) {
 	s := newSite(t)
 	if err := os.WriteFile(filepath.Join(s.dir, "update.json"), []byte("{"), fs.FileMode(0o600)); err != nil {

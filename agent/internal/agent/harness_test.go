@@ -358,6 +358,7 @@ type envOptions struct {
 	updater              agent.Updater
 	autoUpdate           bool
 	updateConfirmTimeout time.Duration
+	exit                 func(int)
 }
 
 // newEnv prepares a site as `wg-agent enroll` leaves it: private key in
@@ -399,6 +400,7 @@ func startAgent(t *testing.T, m *fakeMaster, sys *fakeSystem, o envOptions) *tes
 		AutoUpdate:           o.autoUpdate,
 		UpdateInterval:       20 * time.Millisecond,
 		UpdateConfirmTimeout: o.updateConfirmTimeout,
+		Exit:                 o.exit,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	env := &testEnv{master: m, sys: sys, cancel: cancel, done: make(chan error, 1)}
