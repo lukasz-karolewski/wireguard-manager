@@ -101,11 +101,10 @@ describe("ClientConfigPicker", () => {
     },
   );
 
-  test("downloads the chosen site's bundle", async () => {
+  test("downloads a bundle for any site without choosing it first", async () => {
     const user = userEvent.setup();
     render(<ClientConfigPicker clientId={7} configs={configs} />);
 
-    await user.selectOptions(select(/connect through/i), "1");
     await user.click(screen.getByRole("button", { name: "Cabin (.zip)" }));
 
     expect(downloadConfigBundle).toHaveBeenCalledExactlyOnceWith(7, 1);
