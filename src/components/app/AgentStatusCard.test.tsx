@@ -12,6 +12,7 @@ const UPGRADE_COMMAND =
 
 const reported: AgentStatus = {
   appliedReleaseId: 41,
+  autoUpdate: false,
   drift: false,
   enrolledAt: new Date("2026-12-01T00:00:00Z"),
   lastApply: { at: new Date("2026-12-11T11:00:00Z"), error: null, status: "applied" },
@@ -85,6 +86,20 @@ describe("AgentStatusCard", () => {
     expect(onUpdate).toHaveBeenCalledOnce();
   });
 
+  test("shows whether the agent updates automatically and turns it on", async () => {
+    const user = userEvent.setup();
+    const onAutoUpdateChange = vi.fn();
+    render(
+      <AgentStatusCard onAutoUpdateChange={onAutoUpdateChange} status={{ ...reported, version: "agent-v0.1.3" }} />,
+    );
+
+    const checkbox = screen.getByRole("checkbox", { name: /update automatically/i });
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+
+    expect(onAutoUpdateChange).toHaveBeenCalledWith(true);
+  });
+
   test("can't ask an offline agent to update", () => {
     render(<AgentStatusCard onUpdate={vi.fn()} status={{ ...reported, online: false, version: "agent-v0.1.3" }} />);
 
@@ -95,6 +110,7 @@ describe("AgentStatusCard", () => {
     render(<AgentStatusCard onUpdate={vi.fn()} status={{ ...reported, version: "agent-v0.1.2" }} />);
 
     expect(screen.queryByRole("button", { name: "Update now" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByText(/can't update itself yet/i)).toBeInTheDocument();
     expect(screen.getByText(UPGRADE_COMMAND)).toBeInTheDocument();
   });

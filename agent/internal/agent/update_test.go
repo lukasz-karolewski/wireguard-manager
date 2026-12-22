@@ -18,11 +18,15 @@ type fakeUpdater struct {
 	installErr error
 	pending    bool
 	calls      []string
+	onCheck    func()
 }
 
 func (u *fakeUpdater) record(call string) { u.calls = append(u.calls, call) }
 
 func (u *fakeUpdater) Check(_ context.Context, retryFailed bool) (string, error) {
+	if u.onCheck != nil {
+		u.onCheck()
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if retryFailed {
@@ -68,12 +72,25 @@ func (u *fakeUpdater) called(call string) bool {
 	return slices.Contains(u.calls, call)
 }
 
+func (u *fakeUpdater) count(call string) int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	n := 0
+	for _, c := range u.calls {
+		if c == call {
+			n++
+		}
+	}
+	return n
+}
+
 func anyStatus(protocol.Status) bool { return true }
 
 func TestInstallsAvailableUpdateAndAsksForRestart(t *testing.T) {
 	m, sys := newEnv(t)
+	m.SetAutoUpdate(true)
 	u := &fakeUpdater{available: "agent-v0.2.0"}
-	env := startAgent(t, m, sys, envOptions{updater: u, autoUpdate: true})
+	env := startAgent(t, m, sys, envOptions{updater: u})
 
 	if err := env.waitExit(t); !errors.Is(err, agent.ErrRestart) {
 		t.Fatalf("Run returned %v, want ErrRestart", err)
@@ -83,34 +100,60 @@ func TestInstallsAvailableUpdateAndAsksForRestart(t *testing.T) {
 	}
 }
 
-func TestUpdateWaitsUntilConnected(t *testing.T) {
+func TestAutoUpdateFollowsTheSettingWhileConnected(t *testing.T) {
 	m, sys := newEnv(t)
-	m.SetReachable(false)
-	u := &fakeUpdater{available: "agent-v0.2.0"}
-	env := startAgent(t, m, sys, envOptions{updater: u, autoUpdate: true})
+	u := &fakeUpdater{}
+	startAgent(t, m, sys, envOptions{updater: u})
+	m.WaitStatus(anyStatus)
 
-	eventually(t, "an update check", func() bool { return u.called("check") })
-	eventually(t, "more connection attempts", func() bool { return m.Connects() > 3 })
-	if u.called("install agent-v0.2.0") {
-		t.Fatal("installed an update while the master was unreachable")
+	m.SetAutoUpdate(true)
+	eventually(t, "scheduled checks", func() bool { return u.called("check") })
+
+	m.SetAutoUpdate(false)
+	time.Sleep(50 * time.Millisecond) // let a check that was already due finish
+	before := u.count("check")
+	time.Sleep(150 * time.Millisecond) // checks would come every 20-25ms
+	if got := u.count("check"); got != before {
+		t.Fatalf("%d more checks after auto-update was turned off", got-before)
 	}
-	m.SetReachable(true)
-	if err := env.waitExit(t); !errors.Is(err, agent.ErrRestart) {
-		t.Fatalf("Run returned %v, want ErrRestart", err)
+}
+
+func TestUpdateFoundBeforeAutoUpdateWasTurnedOffIsNotInstalled(t *testing.T) {
+	m, sys := newEnv(t)
+	m.SetAutoUpdate(true)
+	checking, proceed := make(chan struct{}, 1), make(chan struct{})
+	u := &fakeUpdater{available: "agent-v0.2.0", onCheck: func() {
+		checking <- struct{}{}
+		<-proceed
+	}}
+	startAgent(t, m, sys, envOptions{updater: u})
+	<-checking
+	m.SetAutoUpdate(false)
+	m.WaitStatus(anyStatus)
+	m.WaitStatus(anyStatus) // the setting was handled well before the next periodic report
+	m.WaitStatus(anyStatus)
+	close(proceed)
+
+	m.Deploy(fixtureRelease(t))
+	m.WaitStatus(appliedRelease(42))
+	m.WaitStatus(anyStatus)
+	if u.called("install agent-v0.2.0") {
+		t.Fatal("installed an update after auto-update was turned off")
 	}
 }
 
 func TestKeepsRunningWhenInstallFails(t *testing.T) {
 	m, sys := newEnv(t)
+	m.SetAutoUpdate(true)
 	u := &fakeUpdater{available: "agent-v0.2.0", installErr: errors.New("read-only file system")}
-	startAgent(t, m, sys, envOptions{updater: u, autoUpdate: true})
+	startAgent(t, m, sys, envOptions{updater: u})
 
 	eventually(t, "an install attempt", func() bool { return u.called("install agent-v0.2.0") })
 	m.Deploy(fixtureRelease(t))
 	m.WaitStatus(appliedRelease(42))
 }
 
-func TestNoUpdateChecksWhenAutoUpdateIsOff(t *testing.T) {
+func TestNoUpdateChecksByDefault(t *testing.T) {
 	m, sys := newEnv(t)
 	u := &fakeUpdater{available: "agent-v0.2.0"}
 	startAgent(t, m, sys, envOptions{updater: u})

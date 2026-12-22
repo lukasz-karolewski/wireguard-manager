@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { announceRelease, announceUpdate, closeSiteStreams, HEARTBEAT_INTERVAL_MS } from "~/server/agent/events";
+import {
+  announceRelease,
+  announceSettings,
+  announceUpdate,
+  closeSiteStreams,
+  HEARTBEAT_INTERVAL_MS,
+} from "~/server/agent/events";
 import { errorResponseSchema, releaseEventSchema } from "~/server/agent/protocol";
 import type { FakeAgentWorld } from "~/server/agent/testing/fake-db";
 import { readFixture, readJsonFixture } from "~/server/agent/testing/fixtures";
@@ -24,6 +30,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const NEW_RELEASE = { hash: "a".repeat(64), releaseId: 44 };
 const releaseFrame = (release: { hash: string; releaseId: number }) =>
   `event: release\ndata: {"releaseId":${release.releaseId},"hash":"${release.hash}"}\n\n`;
+const SETTINGS_OFF = 'event: settings\ndata: {"autoUpdate":false}\n\n';
 const openControllers: AbortController[] = [];
 
 /** Opens the SSE stream as the hub's agent and returns a reader that accumulates the text received so far. */
@@ -63,29 +70,29 @@ afterEach(async () => {
 });
 
 describe("GET /api/agent/events", () => {
-  test("opens an SSE stream with the connected comment and the site's current release", async () => {
+  test("opens an SSE stream with the connected comment and the site's settings and current release", async () => {
     const stream = await connect();
 
     expect(stream.response.status).toBe(200);
     expect(stream.response.headers.get("content-type")).toBe("text/event-stream");
     expect(stream.response.headers.get("cache-control")).toContain("no-cache");
     const expected = readFixture("events.stream.txt").replace(": heartbeat\n\n", "");
-    expect(stream.text()).toBe(expected);
+    expect(stream.text()).toBe(expected.replace(": connected\n\n", `: connected\n\n${SETTINGS_OFF}`));
   });
 
   test("the release event's data is the protocol's release event", async () => {
     const stream = await connect();
-    const data = /^data: (.*)$/m.exec(stream.text())?.[1];
+    const data = /^event: release\ndata: (.*)$/m.exec(stream.text())?.[1];
     expect(releaseEventSchema.parse(JSON.parse(data!))).toEqual({
       hash: readJsonFixture<{ hash: string }>("event.release.json").hash,
       releaseId: 42,
     });
   });
 
-  test("sends only the connected comment when the site has no release yet", async () => {
+  test("sends no release when the site has no release yet", async () => {
     world.releases = world.releases.filter((release) => release.SiteId !== 1);
     const stream = await connect();
-    expect(stream.text()).toBe(": connected\n\n");
+    expect(stream.text()).toBe(`: connected\n\n${SETTINGS_OFF}`);
   });
 
   test("never advertises a release that is not a key-less render, so the agent can't loop on it", async () => {
@@ -94,7 +101,7 @@ describe("GET /api/agent/events", () => {
 
     const stream = await connect();
 
-    expect(stream.text()).toBe(": connected\n\n");
+    expect(stream.text()).toBe(`: connected\n\n${SETTINGS_OFF}`);
   });
 
   test("does not advertise superseded releases as the current one", async () => {
@@ -122,6 +129,20 @@ describe("GET /api/agent/events", () => {
     await settle();
 
     expect(stream.text()).toBe(before + releaseFrame(NEW_RELEASE));
+  });
+
+  test("sends the agent its stored settings and pushes changes to them", async () => {
+    hubAgent().autoUpdate = true;
+    const stream = await connect();
+    const on = `event: settings\ndata: ${JSON.stringify(readJsonFixture("event.settings.json"))}\n\n`;
+    expect(stream.text()).toContain(on);
+    const before = stream.text();
+
+    announceSettings(1, { autoUpdate: false });
+    announceSettings(2, { autoUpdate: true });
+    await settle();
+
+    expect(stream.text()).toBe(before + SETTINGS_OFF);
   });
 
   test("pushes an update request to the site's agent, and reports when nobody is connected", async () => {
@@ -154,7 +175,7 @@ describe("GET /api/agent/events", () => {
       text += decoder.decode(chunk.value, { stream: true });
     }
 
-    expect(text).toBe(`: connected\n\n${releaseFrame(NEW_RELEASE)}`);
+    expect(text).toBe(`: connected\n\n${releaseFrame(NEW_RELEASE)}${SETTINGS_OFF}`);
   });
 
   test("sends a heartbeat comment every 25 seconds", async () => {

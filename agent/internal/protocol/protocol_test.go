@@ -22,7 +22,9 @@ const cred = "wga_3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 func TestSSEReaderYieldsKnownEventsFromFixtureStream(t *testing.T) {
 	stream := string(fixtures.Read(t, "events.stream.txt")) +
 		"event: something-new\ndata: {\"x\":1}\n\n" +
-		"event: update\ndata: " + string(fixtures.Read(t, "event.update.json")) + "\n"
+		"event: settings\ndata: {\"autoUpdate\":" + "\n\n" + // malformed
+		sseEvent("settings", fixtures.Read(t, "event.settings.json")) +
+		sseEvent("update", fixtures.Read(t, "event.update.json"))
 	r := protocol.NewSSEReader(strings.NewReader(stream))
 
 	var want protocol.ReleaseEvent
@@ -36,12 +38,21 @@ func TestSSEReaderYieldsKnownEventsFromFixtureStream(t *testing.T) {
 	if ev.Release == nil || *ev.Release != want || ev.Update {
 		t.Fatalf("event = %+v, want %+v", ev, want)
 	}
+	if ev, err := r.Next(); err != nil || ev.Settings == nil || !ev.Settings.AutoUpdate {
+		t.Fatalf("event = %+v, err = %v; want settings (after a heartbeat, an unknown and a malformed event)", ev, err)
+	}
 	if ev, err := r.Next(); err != nil || !ev.Update || ev.Release != nil {
-		t.Fatalf("event = %+v, err = %v; want update (after an unknown event and a heartbeat)", ev, err)
+		t.Fatalf("event = %+v, err = %v; want update", ev, err)
 	}
 	if _, err := r.Next(); !errors.Is(err, io.EOF) {
 		t.Fatalf("expected EOF at the end, got %v", err)
 	}
+}
+
+// sseEvent frames a (possibly multi-line) JSON fixture as an SSE event.
+func sseEvent(name string, data []byte) string {
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	return "event: " + name + "\ndata: " + strings.Join(lines, "\ndata: ") + "\n\n"
 }
 
 func TestStatusMarshalsLikeFixtures(t *testing.T) {

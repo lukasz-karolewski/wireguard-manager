@@ -25,6 +25,12 @@ type Updater interface {
 // ErrRestart is returned by Run when another agent binary was put in place.
 var ErrRestart = errors.New("agent binary replaced; restart required")
 
+// stagedUpdate is a downloaded version that is ready to install.
+type stagedUpdate struct {
+	version   string
+	requested bool // by an admin, rather than found on schedule
+}
+
 // startUpdates arms the deadline of an update that just started running and
 // begins looking for the next one.
 func (a *Agent) startUpdates(ctx context.Context) {
@@ -37,6 +43,20 @@ func (a *Agent) startUpdates(ctx context.Context) {
 		go a.superviseUpdate(ctx)
 	}
 	go a.checkForUpdates(ctx)
+}
+
+// setAutoUpdate applies the site's setting, which the master sends on every
+// connect and change. An update that is already installed is confirmed or
+// rolled back whatever the setting.
+func (a *Agent) setAutoUpdate(on bool) {
+	if a.updater == nil || a.autoUpdate.Swap(on) == on {
+		return
+	}
+	a.log.Info("automatic agent updates", "on", on)
+	select {
+	case a.autoUpdateChanged <- struct{}{}:
+	default: // already waking up, and it reads the latest value
+	}
 }
 
 // requestUpdate looks for an update now, because the master asked for it.
@@ -79,21 +99,25 @@ func (a *Agent) extendUpdateDeadline(d time.Duration) {
 	}
 }
 
-// checkForUpdates looks for updates on schedule (with autoUpdate) and whenever
+// checkForUpdates looks for updates on schedule (when autoUpdate is on) and whenever
 // the master asks. It hands every downloaded version to the session loop, so it is
 // only installed while the agent is connected and not in the middle of an apply.
 func (a *Agent) checkForUpdates(ctx context.Context) {
 	// Random, so that sites don't all update (or hit GitHub) at the same moment.
-	delay := rand.N(min(time.Hour, a.updateInterval))
+	firstDelay := func() time.Duration { return rand.N(min(time.Hour, a.updateInterval)) }
+	delay := firstDelay()
 	for {
 		var scheduled <-chan time.Time // never fires without autoUpdate
-		if a.autoUpdate {
+		if a.autoUpdate.Load() {
 			scheduled = time.After(delay)
 		}
 		requested := false
 		select {
 		case <-ctx.Done():
 			return
+		case <-a.autoUpdateChanged:
+			delay = firstDelay()
+			continue
 		case <-scheduled:
 		case <-a.updateRequests:
 			requested = true
@@ -109,19 +133,22 @@ func (a *Agent) checkForUpdates(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case a.stagedUpdates <- version:
+			case a.stagedUpdates <- stagedUpdate{version, requested}:
 			}
 		}
 		delay = a.updateInterval + rand.N(a.updateInterval/4+1)
 	}
 }
 
-func (a *Agent) installUpdate(version string) bool {
-	if err := a.updater.Install(version); err != nil {
-		a.log.Error("install agent update", "version", version, "err", err)
+func (a *Agent) installUpdate(staged stagedUpdate) bool {
+	if !staged.requested && !a.autoUpdate.Load() {
+		return false // turned off after the check started
+	}
+	if err := a.updater.Install(staged.version); err != nil {
+		a.log.Error("install agent update", "version", staged.version, "err", err)
 		return false
 	}
-	a.log.Info("agent update installed", "from", a.version, "to", version)
+	a.log.Info("agent update installed", "from", a.version, "to", staged.version)
 	return true
 }
 

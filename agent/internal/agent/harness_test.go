@@ -42,6 +42,7 @@ type fakeMaster struct {
 	rejectStatus bool // respond 400 to status posts
 	failConnects int  // respond 503 to this many upcoming SSE connects
 	silent       bool
+	autoUpdate   bool // sent as the site's settings on connect
 	connects     int
 	streams      map[int]chan protocol.Event
 	nextStream   int
@@ -113,7 +114,7 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 	ch := make(chan protocol.Event, 10)
 	m.streams[id] = ch
 	kill := m.kill
-	silent := m.silent
+	silent, autoUpdate := m.silent, m.autoUpdate
 	var initial *protocol.ReleaseEvent
 	if rel, ok := m.releases[m.desired]; ok {
 		initial = &protocol.ReleaseEvent{ReleaseID: rel.ReleaseID, Hash: rel.Hash}
@@ -138,6 +139,11 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fmt.Fprint(w, ": connected\n\n")
+	sendSettings := func(s protocol.SettingsEvent) {
+		b, _ := json.Marshal(s)
+		fmt.Fprintf(w, "event: settings\ndata: %s\n\n", b)
+	}
+	sendSettings(protocol.SettingsEvent{AutoUpdate: autoUpdate})
 	send := func(ev protocol.ReleaseEvent) {
 		b, _ := json.Marshal(ev)
 		fmt.Fprintf(w, "event: release\ndata: %s\n\n", b)
@@ -155,7 +161,9 @@ func (m *fakeMaster) events(w http.ResponseWriter, r *http.Request) {
 		case <-kill:
 			return
 		case ev := <-ch:
-			if ev.Update {
+			if ev.Settings != nil {
+				sendSettings(*ev.Settings)
+			} else if ev.Update {
 				fmt.Fprintf(w, "event: update\ndata: %s\n", fixtures.Read(m.t, "event.update.json"))
 			} else {
 				send(*ev.Release)
@@ -221,6 +229,16 @@ func (m *fakeMaster) Deploy(rel protocol.Release) {
 	defer m.mu.Unlock()
 	for _, ch := range m.streams {
 		ch <- protocol.Event{Release: &protocol.ReleaseEvent{ReleaseID: rel.ReleaseID, Hash: rel.Hash}}
+	}
+}
+
+// SetAutoUpdate changes the site's setting and pushes it to every open stream.
+func (m *fakeMaster) SetAutoUpdate(on bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.autoUpdate = on
+	for _, ch := range m.streams {
+		ch <- protocol.Event{Settings: &protocol.SettingsEvent{AutoUpdate: on}}
 	}
 }
 
@@ -369,7 +387,6 @@ type envOptions struct {
 	idleTimeout     time.Duration
 
 	updater              agent.Updater
-	autoUpdate           bool
 	updateConfirmTimeout time.Duration
 	exit                 func(int)
 }
@@ -410,7 +427,6 @@ func startAgent(t *testing.T, m *fakeMaster, sys *fakeSystem, o envOptions) *tes
 		RollbackTimeout: o.rollbackTimeout,
 
 		Updater:              o.updater,
-		AutoUpdate:           o.autoUpdate,
 		UpdateInterval:       20 * time.Millisecond,
 		UpdateConfirmTimeout: o.updateConfirmTimeout,
 		Exit:                 o.exit,

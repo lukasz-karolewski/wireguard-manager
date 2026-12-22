@@ -6,7 +6,7 @@ import {
   streamOpened,
   subscribeToSite,
 } from "~/server/agent/events";
-import type { ReleaseEvent } from "~/server/agent/protocol";
+import type { ReleaseEvent, SettingsEvent } from "~/server/agent/protocol";
 import { findDesiredRelease } from "~/server/agent/releases";
 import { db } from "~/server/db";
 
@@ -18,11 +18,13 @@ const encoder = new TextEncoder();
 const releaseFrame = (release: ReleaseEvent) =>
   `event: release\ndata: ${JSON.stringify(release, ["releaseId", "hash"])}\n\n`;
 
+const settingsFrame = (settings: SettingsEvent) =>
+  `event: settings\ndata: ${JSON.stringify(settings, ["autoUpdate"])}\n\n`;
 const UPDATE_FRAME = "event: update\ndata: {}\n\n";
 
 /**
- * `GET /api/agent/events` — SSE stream to a site's agent: the current desired release on connect, a new one on
- * every Deploy, a request to update itself, a heartbeat comment, and the agent counts as connected while any of its streams is open.
+ * `GET /api/agent/events` — SSE stream to a site's agent: its settings and the current desired release on
+ * connect, changed settings, a new release on every Deploy, a request to update itself, a heartbeat comment, and the agent counts as connected while any of its streams is open.
  */
 export async function GET(request: Request) {
   const auth = await authenticateAgent(request);
@@ -47,8 +49,16 @@ export async function GET(request: Request) {
         send(releaseFrame(release));
       };
 
+      // Settings pushed while connecting are newer than the ones read on connect.
+      let settingsSent = false;
+      const sendSettings = (settings: SettingsEvent) => {
+        settingsSent = true;
+        send(settingsFrame(settings));
+      };
+
       const unsubscribe = subscribeToSite(siteId, (event: AgentStreamEvent) => {
         if (event.type === "release") sendRelease(event.release);
+        else if (event.type === "settings") sendSettings(event.settings);
         else if (event.type === "update") send(UPDATE_FRAME);
         else stop();
       });
@@ -69,9 +79,10 @@ export async function GET(request: Request) {
 
       streamOpened(siteId);
       send(": connected\n\n");
-      // Subscribed before reading the current release, so a Deploy landing in between is not missed.
+      // Subscribed before reading the settings and release, so a change landing in between is not missed.
       void (async () => {
-        await recordConnection(siteId, true);
+        const agent = await recordConnection(siteId, true);
+        if (agent && !settingsSent) sendSettings({ autoUpdate: agent.autoUpdate });
         const desired = await findDesiredRelease(db, siteId);
         if (desired) sendRelease(desired);
       })().catch((error: unknown) => {
@@ -90,9 +101,10 @@ export async function GET(request: Request) {
 
 async function recordConnection(siteId: number, connected: boolean) {
   try {
-    await db.agent.update({ data: { connected, lastSeenAt: new Date() }, where: { siteId } });
+    return await db.agent.update({ data: { connected, lastSeenAt: new Date() }, where: { siteId } });
   } catch (error) {
     // e.g. the site (and its agent) was deleted while the stream was open.
     console.error("agent events: failed to record connection state", error);
+    return null;
   }
 }

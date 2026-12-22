@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// SSEReader extracts `release` and `update` events from a text/event-stream body.
-// Comments (heartbeats) and events with other names are skipped.
+// SSEReader extracts `release`, `settings` and `update` events from a text/event-stream
+// body. Comments (heartbeats) and events with other names are skipped.
 type SSEReader struct {
 	sc *bufio.Scanner
 }
@@ -36,17 +36,21 @@ func (r *SSEReader) Next() (Event, error) {
 			if payload == "" {
 				continue
 			}
-			if name == "update" {
+			// Malformed data is ignored: the next connect sends the release and settings again.
+			switch name {
+			case "release":
+				var ev ReleaseEvent
+				if err := json.Unmarshal([]byte(payload), &ev); err == nil && ev.ReleaseID > 0 {
+					return Event{Release: &ev}, nil
+				}
+			case "settings":
+				var ev SettingsEvent
+				if err := json.Unmarshal([]byte(payload), &ev); err == nil {
+					return Event{Settings: &ev}, nil
+				}
+			case "update":
 				return Event{Update: true}, nil
 			}
-			if name != "release" {
-				continue
-			}
-			var ev ReleaseEvent
-			if err := json.Unmarshal([]byte(payload), &ev); err != nil || ev.ReleaseID <= 0 {
-				continue // malformed: ignore, the next connect reconciles anyway
-			}
-			return Event{Release: &ev}, nil
 		case strings.HasPrefix(line, ":"):
 			// comment / heartbeat
 		default:

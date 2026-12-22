@@ -1,4 +1,4 @@
-/** First agent release that updates itself and understands the `update` event (docs/adr/0002-agent-self-update.md). */
+/** First agent release that can update itself: it understands the `settings` and `update` events (docs/adr/0002-agent-self-update.md). */
 const FIRST_SELF_UPDATING = [0, 1, 3] as const;
 
 /** Whether an agent reporting this version (its release tag, e.g. `agent-v0.1.3`) can update itself. */

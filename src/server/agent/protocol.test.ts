@@ -10,6 +10,7 @@ import {
   errorResponseSchema,
   releaseEventSchema,
   releaseResponseSchema,
+  settingsEventSchema,
   statusRequestSchema,
 } from "./protocol";
 
@@ -21,6 +22,10 @@ describe("agent protocol fixtures", () => {
   test("release event fixture is valid and points at the fixture config hash", () => {
     const event = releaseEventSchema.parse(readJsonFixture("event.release.json"));
     expect(event).toEqual({ hash: readFixture("site-config.sha256"), releaseId: 42 });
+  });
+
+  test("settings event fixture is valid", () => {
+    expect(settingsEventSchema.parse(readJsonFixture("event.settings.json"))).toEqual({ autoUpdate: true });
   });
 
   test("SSE stream fixture carries the release event as its data line", () => {

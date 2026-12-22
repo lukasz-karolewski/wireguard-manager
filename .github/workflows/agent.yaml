@@ -13,8 +13,8 @@ name: Agent
 #   32-bit Raspberry Pi OS), wg-agent.service, install.sh,
 #   SHA256SUMS (sha256sum format, covering the three binaries and the unit).
 #
-# Agents update themselves to the latest release (agent/internal/update), so
-# publishing one rolls it out to every site. They depend on the binary names and
+# Agents can update themselves to the latest release (agent/internal/update), so
+# publishing one rolls it out to every site with automatic updates on. They depend on the binary names and
 # SHA256SUMS too, and on the binary reporting the tag as its version.
 #
 # Agent releases are marked "latest" so that

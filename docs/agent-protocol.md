@@ -78,14 +78,17 @@ Desktop, a NAT'ing reverse proxy) must leave the check off.
 Response: `200`, `Content-Type: text/event-stream`, `Cache-Control: no-cache`. The stream stays open.
 
 1. Immediately on connect, the master sends a comment line `: connected`.
-2. If the site has at least one Release, it then sends the **current desired release** (the site's newest
+2. It then sends the site's settings as a `settings` event (fixture: `event.settings.json`), and again whenever they
+   change: `{"autoUpdate": <bool>}` says whether the agent installs new agent releases on its own schedule. An
+   agent that has received no settings treats it as `false`. Agents before `agent-v0.1.3` ignore the event.
+3. If the site has at least one Release, it then sends the **current desired release** (the site's newest
    Release that is not `superseded`) as a `release` event. If the site has no Release yet, no event is sent until
    the first Deploy. A release that is not a key-less render (stored before agents existed) is never sent.
-3. On every Deploy for this site, another `release` event is sent.
-4. When an admin asks for an agent update, an `update` event (fixture: `event.update.json`) is sent, with `{}` as its
+4. On every Deploy for this site, another `release` event is sent.
+5. When an admin asks for an agent update, an `update` event (fixture: `event.update.json`) is sent, with `{}` as its
    data. The agent then looks for a newer agent release right away. It is not repeated on reconnect. Agents before
    `agent-v0.1.3` ignore it.
-5. A heartbeat comment `: heartbeat` is sent about every **25 s**.
+6. A heartbeat comment `: heartbeat` is sent about every **25 s**.
 
 ```
 event: release
@@ -142,7 +145,7 @@ Responses: `204` (no body) on success; `400` if the body fails validation. The m
 (`applied` → `applied`, `failed` → `failed`, `rolled_back` → `rolled_back`). When a release is applied, the
 site's older releases still `pending` become `superseded`: they were never applied and never will be.
 
-Agents update themselves (see [ADR 0002](adr/0002-agent-self-update.md)) and so can be newer than the master. A
+Agents can update themselves (see [ADR 0002](adr/0002-agent-self-update.md)) and so can be newer than the master. A
 new agent version must keep working with older masters; a change that can't needs a new major agent version.
 
 The agent POSTs status on every SSE connect, after every apply attempt (including rollback), and periodically
@@ -228,6 +231,7 @@ Fixtures: `bootstrap-bundle.json` (decoded) and `bootstrap-bundle.txt` (encoded,
 | `site-private-key.txt`                                           | Fake private key for injection tests.                                           |
 | `site-config.injected.conf`                                      | `site-config.conf` with the key injected.                                       |
 | `event.release.json`                                             | `data` of an SSE `release` event.                                               |
+| `event.settings.json`                                            | `data` of an SSE `settings` event.                                              |
 | `event.update.json`                                              | `data` of an SSE `update` event.                                                |
 | `events.stream.txt`                                              | Raw SSE bytes: connected comment, release event, heartbeat.                     |
 | `release.response.json`                                          | `GET /api/agent/releases/42` body.                                              |

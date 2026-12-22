@@ -26,12 +26,8 @@ import (
 // version is set at build time: -ldflags "-X main.version=0.1.0".
 var version = "dev"
 
-const (
-	// updateGuardCommand is run by wg-agent.service, from wg-agent.prev.
-	updateGuardCommand = "update-guard"
-	// autoUpdateEnv set to "off" stops the agent from updating itself.
-	autoUpdateEnv = "WG_AGENT_AUTO_UPDATE"
-)
+// updateGuardCommand is run by wg-agent.service, from wg-agent.prev.
+const updateGuardCommand = "update-guard"
 
 type command struct {
 	summary string
@@ -107,10 +103,9 @@ func runCmd(ctx context.Context, args []string, out io.Writer) int {
 	log.Info("starting wg-agent", "version", version, "endpoint", cfg.AgentEndpoint, "interface", cfg.InterfaceName)
 	opts := agent.Options{Config: cfg, System: system.OS{}, Version: version, Logger: log}
 	if exe, err := executable(); err != nil {
-		log.Error("cannot locate the agent binary; automatic updates are off", "err", err)
+		log.Error("cannot locate the agent binary; the agent can't update itself", "err", err)
 	} else {
 		opts.Updater = update.New(update.Options{Exe: exe, Dir: *dir, Version: version, Logger: log})
-		opts.AutoUpdate = !strings.EqualFold(os.Getenv(autoUpdateEnv), "off")
 	}
 	err = agent.New(opts).Run(ctx)
 	if errors.Is(err, agent.ErrRestart) {

@@ -45,10 +45,8 @@ type Options struct {
 
 	// Updater replaces the agent binary (nil: no update support).
 	Updater Updater
-	// AutoUpdate makes the agent look for new versions by itself. Without it the agent still updates when the
-	// master asks for it, and an installed update is confirmed or rolled back either way.
-	AutoUpdate bool
-	// UpdateInterval: time between update checks (default 6h). The first check comes within an hour, or
+	// UpdateInterval: time between update checks (default 6h). The first check comes within an hour of
+	// automatic updates being turned on, or
 	// within UpdateInterval if that is shorter.
 	UpdateInterval time.Duration
 	// UpdateConfirmTimeout: how long a newly installed version has to prove itself (default 5m).
@@ -76,10 +74,11 @@ type Agent struct {
 	updateDeadline   time.Time // zero unless an update is waiting to be confirmed
 
 	updater              Updater
-	autoUpdate           bool
+	autoUpdate           atomic.Bool   // set by the master; off until it says otherwise
+	autoUpdateChanged    chan struct{} // wakes checkForUpdates
 	updateInterval       time.Duration
 	updateConfirmTimeout time.Duration
-	stagedUpdates        chan string // versions ready to install
+	stagedUpdates        chan stagedUpdate
 	updateRequests       chan struct{}
 	exit                 func(code int)
 }
@@ -143,10 +142,10 @@ func New(o Options) *Agent {
 		rollbackTimeout: o.RollbackTimeout,
 
 		updater:              o.Updater,
-		autoUpdate:           o.AutoUpdate,
+		autoUpdateChanged:    make(chan struct{}, 1),
 		updateInterval:       o.UpdateInterval,
 		updateConfirmTimeout: o.UpdateConfirmTimeout,
-		stagedUpdates:        make(chan string),
+		stagedUpdates:        make(chan stagedUpdate),
 		updateRequests:       make(chan struct{}, 1),
 		exit:                 o.Exit,
 	}
@@ -304,17 +303,20 @@ func (a *Agent) session(ctx context.Context) error {
 			if a.reportStatus(sctx) {
 				a.confirmUpdate()
 			}
-		case version := <-a.stagedUpdates:
-			if a.installUpdate(version) {
+		case staged := <-a.stagedUpdates:
+			if a.installUpdate(staged) {
 				return ErrRestart
 			}
 		case ev := <-events:
-			if ev.Update {
+			switch {
+			case ev.Settings != nil:
+				a.setAutoUpdate(ev.Settings.AutoUpdate)
+			case ev.Update:
 				a.requestUpdate()
-				continue
-			}
-			if err := a.reconcile(sctx, *ev.Release); err != nil {
-				return err
+			case ev.Release != nil:
+				if err := a.reconcile(sctx, *ev.Release); err != nil {
+					return err
+				}
 			}
 		}
 	}

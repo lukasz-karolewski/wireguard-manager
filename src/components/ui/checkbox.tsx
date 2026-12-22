@@ -4,7 +4,7 @@ import { type InputHTMLAttributes, useId } from "react";
 import { cn } from "~/lib/cn";
 
 interface CheckboxProps extends InputHTMLAttributes<HTMLInputElement> {
-  ref: React.RefCallback<HTMLInputElement> | React.RefObject<HTMLInputElement>;
+  ref?: React.RefCallback<HTMLInputElement> | React.RefObject<HTMLInputElement>;
 }
 
 export const Checkbox = ({ className, ref, ...props }: CheckboxProps) => {
@@ -20,7 +20,6 @@ export const Checkbox = ({ className, ref, ...props }: CheckboxProps) => {
       )}
       id={id}
       ref={ref}
-      role="presentation"
       spellCheck="false"
       type="checkbox"
       {...props}

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { canSelfUpdate } from "~/lib/agent-version";
 import { applyResultSchema, releaseStatusSchema } from "~/lib/release-status";
 import { generateCredential, hashCredential } from "~/server/agent/credential";
-import { announceUpdate, closeSiteStreams } from "~/server/agent/events";
+import { announceSettings, announceUpdate, closeSiteStreams } from "~/server/agent/events";
 import {
   type BootstrapBundle,
   encodeBootstrapBundle,
@@ -127,6 +127,7 @@ export const agentRouter = createTRPCRouter({
     const agent = await ctx.db.agent.findUnique({
       select: {
         appliedReleaseId: true,
+        autoUpdate: true,
         connected: true,
         driftDetected: true,
         enrolledAt: true,
@@ -156,6 +157,7 @@ export const agentRouter = createTRPCRouter({
 
     return {
       appliedReleaseId: agent.appliedReleaseId,
+      autoUpdate: agent.autoUpdate,
       drift: agent.driftDetected,
       enrolledAt: agent.enrolledAt,
       lastApply: agent.lastApplyStatus
@@ -260,6 +262,26 @@ export const agentRouter = createTRPCRouter({
       }),
     };
   }),
+
+  /** Sets whether a site's agent installs new agent releases by itself. Delivered now, or when it next connects. */
+  setAutoUpdate: protectedProcedure
+    .input(siteInput.extend({ autoUpdate: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      await getEnrolledAgent(ctx, input.siteId);
+      const { autoUpdate } = input;
+
+      await ctx.db.$transaction(async (tx) => {
+        await tx.agent.update({ data: { autoUpdate }, where: { siteId: input.siteId } });
+        await recordSiteAudit(tx, {
+          actionType: ActionType.UPDATE,
+          data: { autoUpdate },
+          siteId: input.siteId,
+          userId: ctx.session.user.id!,
+        });
+      });
+      announceSettings(input.siteId, { autoUpdate });
+      return { autoUpdate };
+    }),
 
   /**
    * Sets how long a site's agent waits to re-establish its stream after an apply before rolling back. The agent

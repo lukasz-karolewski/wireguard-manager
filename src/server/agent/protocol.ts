@@ -35,6 +35,10 @@ export const releaseEventSchema = z.object({
 });
 export type ReleaseEvent = z.infer<typeof releaseEventSchema>;
 
+/** `data` of an SSE `event: settings` — what the agent should do on its own; sent on connect and on change. */
+export const settingsEventSchema = z.object({ autoUpdate: z.boolean() });
+export type SettingsEvent = z.infer<typeof settingsEventSchema>;
+
 /** Body of `GET /api/agent/releases/:releaseId`. */
 export const releaseResponseSchema = z.object({
   config: keylessConfigSchema,

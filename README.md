@@ -36,9 +36,10 @@ tunnel**, so sites need no inbound ports, no SSH access, and no sudoers rules.
   peer status, and **drift** (the on-disk config was edited outside wireguard-manager). Drift is reported,
   never overwritten automatically.
 
-- The agent **updates itself** to new releases of this repository, and goes back to the version it had if the new
-  one can't work with wireguard-manager. See
-  [Upgrading the agent](docs/agent-migration.md#upgrading-the-agent), including how to turn this off.
+- The agent can **update itself** to new releases of this repository, when you click **Update now** or, with
+  **Update automatically** turned on for the site (off by default), on its own. It goes back to the version it had
+  if the new one can't work with wireguard-manager. See
+  [Upgrading the agent](docs/agent-migration.md#upgrading-the-agent).
 
 Background: [ADR 0001](docs/adr/0001-agent-based-config-distribution.md). Wire protocol:
 [`docs/agent-protocol.md`](docs/agent-protocol.md). Migrating existing SSH-managed sites, re-keying, recovery
@@ -83,9 +84,9 @@ the hosts it manages.
   by `wg-quick` via the site's agent, which runs as root. Anyone who can sign in can therefore run arbitrary
   commands as root on every enrolled site, including the hub. This is intentional (it is how WireGuard hooks
   work), so only grant sign-in access to people you would trust with root on those hosts.
-- **Agent releases run as root on sites.** Agents install new GitHub releases of this repository by themselves,
-  so anyone who can publish a release here (or merge a change to `agent/`) can run code as root on every
-  enrolled site. Turn automatic updates off on sites where that is not acceptable.
+- **Agent releases run as root on sites.** On sites with automatic updates turned on, agents install new GitHub
+  releases of this repository without asking, so anyone who can publish a release here (or merge a change to
+  `agent/`) can run code as root there. The setting is off by default.
 - **No host access from the container.** The container holds no SSH keys and does not mount `/etc/wireguard`
   or `~/.ssh`; compromising the app does not directly grant a shell on any host.
 - **Site private keys stay on the site.** After enrollment a site's private key lives only in

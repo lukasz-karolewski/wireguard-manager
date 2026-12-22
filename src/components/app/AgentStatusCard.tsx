@@ -9,6 +9,7 @@ import type { RouterOutputs } from "~/trpc/shared";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { Checkbox } from "../ui/checkbox";
 import { controlClassName } from "../ui/field-styles";
 import { StatusDot } from "../ui/status-dot";
 import { Timestamp } from "../ui/timestamp";
@@ -33,11 +34,15 @@ export function agentInstallCommand(interfaceName: string) {
 interface Props {
   /** Enrollment actions (re-enroll, rotate, revoke), shown in the card's header. */
   actions?: ReactNode;
+  /** Turns automatic agent updates on or off; without it the setting is shown read-only. */
+  onAutoUpdateChange?: (autoUpdate: boolean) => void;
   /** Saves a new rollback timeout (seconds); without it the timeout is shown read-only. */
   onRollbackTimeoutChange?: (seconds: number) => void;
   /** Asks the agent to update itself now; without it the button is not offered. */
   onUpdate?: () => void;
   status: NonNullable<RouterOutputs["agent"]["getStatus"]>;
+  /** The automatic updates setting is being saved. */
+  savingAutoUpdate?: boolean;
   /** An update request is being sent. */
   updating?: boolean;
 }
@@ -48,8 +53,10 @@ interface Props {
  */
 export const AgentStatusCard: FC<Props> = ({
   actions,
+  onAutoUpdateChange,
   onRollbackTimeoutChange,
   onUpdate,
+  savingAutoUpdate = false,
   status,
   updating = false,
 }) => {
@@ -97,6 +104,22 @@ export const AgentStatusCard: FC<Props> = ({
         <RollbackTimeoutForm onSave={onRollbackTimeoutChange} seconds={status.rollbackTimeoutSeconds} />
 
         <div className="flex flex-col gap-1.5">
+          {selfUpdating ? (
+            <label className="flex items-start gap-2 text-label text-ink">
+              <Checkbox
+                checked={status.autoUpdate}
+                className="mt-0.5"
+                disabled={!onAutoUpdateChange || savingAutoUpdate}
+                onChange={(event) => onAutoUpdateChange?.(event.target.checked)}
+              />
+              <span>
+                Update automatically
+                <span className="block text-caption text-ink-muted">
+                  Installs new agent releases within hours of being published.
+                </span>
+              </span>
+            </label>
+          ) : null}
           {selfUpdating && onUpdate ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button disabled={!status.online || updating} onClick={onUpdate} size="sm" variant="secondary">
