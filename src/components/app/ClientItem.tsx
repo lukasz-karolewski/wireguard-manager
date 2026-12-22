@@ -10,7 +10,7 @@ import Link from "~/components/ui/link";
 import { StatusIndicator } from "~/components/ui/status-indicator";
 import { cn } from "~/lib/cn";
 import type { RouterOutputs } from "~/trpc/shared";
-import { downloadAllConfigsForSite } from "~/utils";
+import { downloadConfigBundle } from "~/utils";
 
 interface ClientConfigProps {
   client: RouterOutputs["client"]["getAll"][0];
@@ -23,7 +23,7 @@ export const ClientItem: FC<React.PropsWithChildren<ClientConfigProps>> = ({ cli
     e.stopPropagation();
 
     if (defaultSite && client.enabled) {
-      await downloadAllConfigsForSite(client.id, defaultSite.id);
+      await downloadConfigBundle(client.id, defaultSite.id);
     }
   };
 

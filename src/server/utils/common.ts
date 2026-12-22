@@ -17,7 +17,12 @@ export function generateCIDR(network: string, site_id: number, device_id: number
   return `${ipParts.join(".")}/${mask_override ?? mask}`;
 }
 
-export function generateClientConfig(settings: Settings[], site: Site, client: Client, type: ClientConfigType) {
+export function generateClientConfig(
+  settings: Settings[],
+  site: Omit<Site, "privateKey">,
+  client: Pick<Client, "id" | "privateKey">,
+  type: ClientConfigType,
+) {
   const wg_network = settings.find((s) => s.name === "wg_network")!.value;
 
   let DNS = "";

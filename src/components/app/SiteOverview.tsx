@@ -1,10 +1,9 @@
-import type { FC, ReactNode } from "react";
+import type { FC } from "react";
 
 import type { SitePeer } from "~/lib/site-peers";
 import type { RouterOutputs } from "~/trpc/shared";
 import { plural } from "~/utils";
-import { cardClassName } from "../ui/card";
-import { StatusDot } from "../ui/status-dot";
+import { Fact, FactStrip, type FactTone } from "../ui/fact-strip";
 import { RelativeTime } from "../ui/timestamp";
 
 type AgentStatus = NonNullable<RouterOutputs["agent"]["getStatus"]>;
@@ -27,10 +26,7 @@ export const SiteOverview: FC<Props> = ({ latestRelease, needsDeploy, peers, sta
   const configured = peers.filter((peer) => peer.kind !== "other").length;
 
   return (
-    <dl
-      className={`${cardClassName} grid divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0`}
-      data-testid="site-overview"
-    >
+    <FactStrip>
       <Fact
         detail={
           <>
@@ -74,13 +70,11 @@ export const SiteOverview: FC<Props> = ({ latestRelease, needsDeploy, peers, sta
         label="Active peers"
         value={status.online ? `${activeSites + activeClients} of ${configured}` : "—"}
       />
-    </dl>
+    </FactStrip>
   );
 };
 
-type Tone = "danger" | "neutral" | "success" | "warning";
-
-function configState({ latestRelease, needsDeploy, status }: Omit<Props, "peers">): { label: string; tone: Tone } {
+function configState({ latestRelease, needsDeploy, status }: Omit<Props, "peers">): { label: string; tone: FactTone } {
   if (latestRelease?.status === "failed") return { label: "Last deploy failed", tone: "danger" };
   if (latestRelease?.status === "rolled_back") return { label: "Last deploy rolled back", tone: "danger" };
   if (needsDeploy) return { label: "Changes to deploy", tone: "warning" };
@@ -90,16 +84,3 @@ function configState({ latestRelease, needsDeploy, status }: Omit<Props, "peers"
   if (status.drift) return { label: "Edited on the site", tone: "warning" };
   return { label: "Up to date", tone: "success" };
 }
-
-const Fact: FC<{ detail: ReactNode; label: string; tone?: Tone; value: string }> = ({ detail, label, tone, value }) => (
-  <div className="min-w-0 px-5 py-4">
-    <dt className="text-caption text-ink-muted">{label}</dt>
-    <dd className="mt-1">
-      <span className="flex items-center gap-2 font-semibold text-ink text-subheading">
-        {tone ? <StatusDot color={tone} /> : null}
-        {value}
-      </span>
-      <span className="mt-0.5 block text-caption text-ink-muted">{detail}</span>
-    </dd>
-  </div>
-);

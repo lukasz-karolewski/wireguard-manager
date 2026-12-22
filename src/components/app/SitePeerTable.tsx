@@ -1,34 +1,16 @@
 import NextLink from "next/link";
 import { type FC, type ReactNode, useId } from "react";
 
-import type { PeerState, SitePeer } from "~/lib/site-peers";
+import type { SitePeer } from "~/lib/site-peers";
 import { Badge } from "../ui/badge";
 import { cardClassName } from "../ui/card";
-import { StatusDot } from "../ui/status-dot";
-import { RelativeTime } from "../ui/timestamp";
-
-const UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), UNITS.length - 1);
-  return `${(bytes / 1024 ** exponent).toFixed(1)} ${UNITS[exponent]}`;
-}
+import { formatTraffic, PeerConnection } from "./PeerConnection";
 
 const GROUPS = [
   { kind: "site", label: "Sites" },
   { kind: "client", label: "Clients" },
   { kind: "other", label: "No longer configured" },
 ] as const;
-
-const STATE_LABELS: Record<Exclude<PeerState, "idle">, string> = {
-  active: "Active",
-  never: "Never connected",
-  no_key: "Agent not set up",
-  not_deployed: "Not deployed yet",
-  removed: "Still on the site",
-  unknown: "No data yet",
-};
 
 interface Props {
   /** The site's agent reports connection data; without it only names and addresses are shown. */
@@ -111,16 +93,14 @@ const PeerGroup: FC<Props & { label: string }> = ({ label, monitored, peers }) =
           </td>
           {monitored ? (
             <td className="whitespace-nowrap px-4 py-2.5">
-              <Connection peer={peer} />
+              <PeerConnection latestHandshake={peer.latestHandshake} state={peer.state} />
             </td>
           ) : null}
           <td className="whitespace-nowrap px-4 py-2.5 font-mono text-caption">{peer.address ?? "—"}</td>
           {monitored ? (
             <>
               <td className="whitespace-nowrap px-4 py-2.5 font-mono text-caption">{peer.endpoint ?? "—"}</td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-caption">
-                {peer.latestHandshake ? `${formatBytes(peer.rxBytes)} / ${formatBytes(peer.txBytes)}` : "—"}
-              </td>
+              <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono text-caption">{formatTraffic(peer)}</td>
             </>
           ) : null}
         </tr>
@@ -128,16 +108,3 @@ const PeerGroup: FC<Props & { label: string }> = ({ label, monitored, peers }) =
     </tbody>
   );
 };
-
-const Connection: FC<{ peer: SitePeer }> = ({ peer }) => (
-  <span className="inline-flex items-center gap-2">
-    <StatusDot color={peer.state === "active" ? "success" : "neutral"} />
-    {peer.state === "idle" ? (
-      <span className="text-ink-muted">
-        Last active <RelativeTime value={peer.latestHandshake} />
-      </span>
-    ) : (
-      <span className={peer.state === "active" ? "text-ink" : "text-ink-muted"}>{STATE_LABELS[peer.state]}</span>
-    )}
-  </span>
-);
