@@ -23,6 +23,7 @@ vi.mock("~/trpc/react", () => {
           }),
         },
         removeFromSite: { useMutation: () => ({ isPending: false, mutate: mutations.removeFromSite }) },
+        setPresharedKey: { useMutation },
       },
     },
   };
@@ -47,6 +48,7 @@ function renderDetail({ connections = [connection("never")], enabled = true } = 
       id: 4,
       name: "Laptop",
       owner: { email: "alice@example.com", name: "Alice" },
+      presharedKey: null,
       sites: [home],
     },
     configs: enabled ? [{ configs: [{ type: "localOnly", value: "[Interface]" }], site: home }] : [],

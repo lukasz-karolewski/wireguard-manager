@@ -64,6 +64,7 @@ function createDb(options: Options = {}) {
       findUniqueOrThrow: vi.fn().mockResolvedValue(site),
       update: vi.fn((args: { data: object }) => Promise.resolve({ ...site, ...args.data })),
     },
+    sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
   };
   return db;
 }

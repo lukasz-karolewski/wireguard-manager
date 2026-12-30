@@ -87,7 +87,8 @@ describe("clientRouter key validation", () => {
     expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
     expect(wgGenkey).not.toHaveBeenCalled();
     expect(tx.client.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ privateKey: PRIVATE_KEY, publicKey: PUBLIC_KEY }),
+      // A supplied key means a device that is already set up, so no preshared key.
+      data: expect.objectContaining({ presharedKey: null, privateKey: PRIVATE_KEY, publicKey: PUBLIC_KEY }),
     });
   });
 
@@ -107,6 +108,54 @@ describe("clientRouter key validation", () => {
 
     expect(wgGenkey).toHaveBeenCalledTimes(1);
     expect(wgPubkey).toHaveBeenCalledWith(PRIVATE_KEY);
+    const { presharedKey } = tx.client.create.mock.calls[0]![0].data;
+    expect(Buffer.from(presharedKey, "base64")).toHaveLength(32);
+  });
+});
+
+describe("clientRouter setPresharedKey", () => {
+  function setup(version = "agent-v0.1.4") {
+    const db = {
+      $transaction: vi.fn((fn: (t: unknown) => unknown) => fn(db)),
+      auditLog: { create: vi.fn().mockResolvedValue({}) },
+      client: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ sites: [{ agent: { version }, name: "Hub" }] }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    };
+    return { caller: createCaller(db), db };
+  }
+
+  test("generates a key and records that without the key", async () => {
+    const { caller, db } = setup();
+
+    await caller.setPresharedKey({ action: "generate", id: 3 });
+
+    const { data, where } = db.client.update.mock.calls[0]![0];
+    expect(where).toEqual({ id: 3 });
+    expect(Buffer.from(data.presharedKey, "base64")).toHaveLength(32);
+    expect(db.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ changedModel: "client", changedModelId: 3 }),
+    });
+    expect(JSON.stringify(db.auditLog.create.mock.calls)).not.toContain(data.presharedKey);
+  });
+
+  test("removes the key", async () => {
+    const { caller, db } = setup();
+
+    await caller.setPresharedKey({ action: "remove", id: 3 });
+
+    expect(db.client.update).toHaveBeenCalledWith({ data: { presharedKey: null }, where: { id: 3 } });
+    expect(db.auditLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  test("refuses to remove the key while a site's agent can't clear it", async () => {
+    const { caller, db } = setup("agent-v0.1.3");
+
+    await expect(caller.setPresharedKey({ action: "remove", id: 3 })).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    expect(db.$transaction).not.toHaveBeenCalled();
   });
 });
 

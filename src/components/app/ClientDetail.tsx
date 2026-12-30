@@ -16,6 +16,7 @@ import PageHeader from "../ui/page-header";
 import { AddEditClientModal, mapClientForEdit } from "./AddEditClientModal";
 import { ClientConfigPicker } from "./ClientConfigPicker";
 import { ClientOverview } from "./ClientOverview";
+import { ClientPresharedKey } from "./ClientPresharedKey";
 import { ClientSiteTable } from "./ClientSiteTable";
 
 type Site = RouterOutputs["site"]["getAll"][number];
@@ -139,6 +140,8 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, connections, s
             sites={sites}
           />
         </section>
+
+        <ClientPresharedKey client={client} />
       </div>
     </>
   );

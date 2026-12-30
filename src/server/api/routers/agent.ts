@@ -63,7 +63,7 @@ export const agentRouter = createTRPCRouter({
       // A re-enroll replaces the credential: drop any stream still authenticated with the old one.
       closeSiteStreams(site.id);
 
-      const { config, otherSites } = await loadSiteConfig(ctx.db, site.id);
+      const { config, otherSites } = await loadSiteConfig(ctx.db, site.id, "bootstrap");
 
       return {
         command: enrollCommand({
@@ -222,7 +222,7 @@ export const agentRouter = createTRPCRouter({
   rotateCredential: protectedProcedure.input(siteInput).mutation(async ({ ctx, input }) => {
     const agent = await getEnrolledAgent(ctx, input.siteId);
     const agentEndpoint = await getAgentEndpoint(ctx);
-    const { config, site } = await loadSiteConfig(ctx.db, input.siteId);
+    const { config, site } = await loadSiteConfig(ctx.db, input.siteId, "bootstrap");
 
     const credential = generateCredential();
     const credentialHash = hashCredential(credential);

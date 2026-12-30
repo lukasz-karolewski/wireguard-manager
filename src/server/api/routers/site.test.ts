@@ -97,6 +97,7 @@ describe("siteRouter", () => {
           { clients: [], id: 2, name: "Site 2" },
         ]),
       },
+      sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
       user: { findFirst: vi.fn().mockResolvedValue({ defaultSiteId: 2 }) },
     };
 
@@ -256,6 +257,7 @@ describe("siteRouter", () => {
           findMany: vi.fn().mockResolvedValue([]),
           findUniqueOrThrow: vi.fn().mockResolvedValue(site),
         },
+        sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
       };
       return { caller: createCaller(db), createdRelease, db };
     }
@@ -370,6 +372,7 @@ describe("siteRouter", () => {
           findMany: vi.fn().mockResolvedValue([]),
           findUniqueOrThrow: vi.fn().mockResolvedValue(site),
         },
+        sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
         user: { findFirst: vi.fn().mockResolvedValue({ defaultSiteId: 1 }) },
       };
       return createCaller(db);
@@ -454,6 +457,7 @@ describe("siteRouter", () => {
           findMany: vi.fn().mockResolvedValue([cabin]),
           findUniqueOrThrow: vi.fn().mockResolvedValue(site),
         },
+        sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
         user: { findFirst: vi.fn().mockResolvedValue(null) },
       };
       return createCaller(db).get({ id: 1 });
@@ -507,14 +511,18 @@ describe("siteRouter", () => {
       release: { findMany: vi.fn().mockResolvedValue([]) },
       settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
       site: {
-        findMany: vi.fn().mockResolvedValue([{ clients: [], id: 1, name: "Hub", privateKey: PRIVATE_KEY }]),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ agent: null, clients: [], id: 1, name: "Hub", privateKey: PRIVATE_KEY }]),
       },
+      sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
       user: { findFirst: vi.fn().mockResolvedValue(null) },
     };
 
     const sites = await createCaller(db).getAll();
 
     expect(sites[0]).not.toHaveProperty("privateKey");
+    expect(sites[0]).not.toHaveProperty("agent");
     expect(JSON.stringify(sites)).not.toContain(PRIVATE_KEY);
   });
 
@@ -537,6 +545,7 @@ describe("siteRouter", () => {
             { clients: [], id: 4, name: "Failed apply" },
           ]),
         },
+        sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
         user: { findFirst: vi.fn().mockResolvedValue(null) },
       };
 
@@ -560,12 +569,91 @@ describe("siteRouter", () => {
         release: { findMany: vi.fn().mockResolvedValue([]) },
         settings: { findMany: vi.fn().mockResolvedValue([]) },
         site: { findMany: vi.fn().mockResolvedValue([{ clients: [], id: 1, name: "Site 1" }]) },
+        sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
         user: { findFirst: vi.fn().mockResolvedValue(null) },
       };
 
       const sites = await createCaller(db).getAll();
 
       expect(sites).toEqual([expect.objectContaining({ id: 1, needsUpdate: undefined })]);
+    });
+  });
+
+  describe("setPresharedKey", () => {
+    const AGENT_ENDPOINT = { name: "agent_endpoint", value: "http://172.16.1.1:8888" };
+
+    function setup({
+      appliedReleaseId = 9,
+      endpoint = AGENT_ENDPOINT,
+      version = "agent-v0.1.4",
+    }: {
+      appliedReleaseId?: null | number;
+      endpoint?: typeof AGENT_ENDPOINT;
+      version?: string;
+    } = {}) {
+      const sites = [1, 2, 3].map((id) => ({ agent: { appliedReleaseId, version }, id, name: `Site ${id}` }));
+      const db = {
+        $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(db)),
+        auditLog: { create: vi.fn().mockResolvedValue({}) },
+        settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK, endpoint]) },
+        site: {
+          findMany: vi.fn(({ where }: { where?: { id: { in: number[] } } }) =>
+            Promise.resolve(where ? sites.filter((site) => where.id.in.includes(site.id)) : sites),
+          ),
+        },
+        sitePresharedKey: { deleteMany: vi.fn(), upsert: vi.fn() },
+      };
+      return { caller: createCaller(db), db };
+    }
+
+    test.each([
+      [2, 3],
+      [3, 2],
+    ])("stores a fresh key in the pair's one row when asked from site %s", async (id, peerId) => {
+      const { caller, db } = setup();
+
+      await caller.setPresharedKey({ action: "generate", id, peerId });
+      await caller.setPresharedKey({ action: "generate", id, peerId });
+
+      const [first, second] = db.sitePresharedKey.upsert.mock.calls.map(([args]) => args);
+      const { presharedKey } = first.create;
+      expect(Buffer.from(presharedKey, "base64")).toHaveLength(32);
+      expect(first).toEqual({
+        create: { presharedKey, siteAId: 2, siteBId: 3 },
+        update: { presharedKey },
+        where: { siteAId_siteBId: { siteAId: 2, siteBId: 3 } },
+      });
+      expect(second.create.presharedKey).not.toBe(presharedKey);
+      expect(db.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ actionType: ActionType.UPDATE, changedModel: "site", changedModelId: id }),
+      });
+      expect(JSON.stringify(db.auditLog.create.mock.calls)).not.toContain(presharedKey);
+    });
+
+    test("removes the pair's row", async () => {
+      const { caller, db } = setup();
+
+      await caller.setPresharedKey({ action: "remove", id: 3, peerId: 1 });
+
+      expect(db.sitePresharedKey.deleteMany).toHaveBeenCalledWith({ where: { siteAId: 1, siteBId: 3 } });
+      expect(db.auditLog.create).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ["an agent is older than agent-v0.1.4", { version: "agent-v0.1.3" }, 2, "PRECONDITION_FAILED"],
+      ["an agent has not applied a release yet", { appliedReleaseId: null }, 2, "PRECONDITION_FAILED"],
+      ["both ends are the same site", {}, 1, "BAD_REQUEST"],
+      [
+        "the hub can't be identified",
+        { endpoint: { name: "agent_endpoint", value: "http://wg.example.com:8888" } },
+        2,
+        "PRECONDITION_FAILED",
+      ],
+    ])("changes nothing when %s", async (_case, options, peerId, code) => {
+      const { caller, db } = setup(options);
+
+      await expect(caller.setPresharedKey({ action: "generate", id: 1, peerId })).rejects.toMatchObject({ code });
+      expect(db.$transaction).not.toHaveBeenCalled();
     });
   });
 });

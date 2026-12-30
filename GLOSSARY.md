@@ -19,6 +19,10 @@ _Avoid_: Master site, main server
 A single device (phone, laptop) that connects to one or more Sites but does not route for others.
 _Avoid_: Peer, user, device
 
+**Preshared key**:
+A symmetric secret that both ends of one WireGuard link hold, in addition to their key pairs.
+_Avoid_: PSK (in the UI), password, shared secret
+
 ### Config distribution
 
 **Release**:

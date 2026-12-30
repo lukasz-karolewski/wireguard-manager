@@ -4,7 +4,8 @@ import "server-only";
 import type { Prisma } from "~/generated/prisma/client";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { loadClientConnections } from "~/server/client-connections";
-import { generateClientConfig } from "~/server/utils/common";
+import { requirePresharedKeyAgents } from "~/server/preshared-keys";
+import { generateClientConfig, generatePresharedKey } from "~/server/utils/common";
 import { wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
 import { ActionType, ClientConfigType } from "~/server/utils/types";
 import { wgKeySchema } from "~/server/utils/validators";
@@ -77,6 +78,8 @@ export const clientRouter = createTRPCRouter({
             email: input.email,
             name: input.name,
             ownerId: input.ownerId ?? ctx.session.user.id!,
+            // A supplied private key means a device that is already set up, without a preshared key.
+            presharedKey: input.private_key ? null : generatePresharedKey(),
             privateKey: private_key,
             publicKey: public_key,
             sites: {
@@ -290,6 +293,38 @@ export const clientRouter = createTRPCRouter({
         });
 
         return updatedClient;
+      });
+    }),
+
+  /**
+   * Adds, replaces or removes a client's preshared key. The client can't connect to a site again until that site is
+   * deployed and the device has the new config.
+   */
+  setPresharedKey: protectedProcedure
+    .input(z.object({ action: z.enum(["generate", "remove"]), id: z.number().int() }))
+    .mutation(async ({ ctx, input }) => {
+      const { action, id } = input;
+      const client = await ctx.db.client.findUniqueOrThrow({
+        select: { sites: { select: { agent: { select: { version: true } }, name: true } } },
+        where: { id },
+      });
+      // Older agents leave a removed key in place, which would lock the client out.
+      if (action === "remove") requirePresharedKeyAgents(client.sites);
+
+      await ctx.db.$transaction(async (tx) => {
+        await tx.client.update({
+          data: { presharedKey: action === "generate" ? generatePresharedKey() : null },
+          where: { id },
+        });
+        await tx.auditLog.create({
+          data: {
+            actionType: ActionType.UPDATE,
+            changedModel: "client",
+            changedModelId: id,
+            createdById: ctx.session.user.id!,
+            data: JSON.stringify({ presharedKey: action === "generate" ? "generated" : "removed" }),
+          },
+        });
       });
     }),
 

@@ -20,7 +20,7 @@ export function generateCIDR(network: string, site_id: number, device_id: number
 export function generateClientConfig(
   settings: Settings[],
   site: Omit<Site, "privateKey">,
-  client: Pick<Client, "id" | "privateKey">,
+  client: Pick<Client, "id" | "presharedKey" | "privateKey">,
   type: ClientConfigType,
 ) {
   const wg_network = settings.find((s) => s.name === "wg_network")!.value;
@@ -40,7 +40,7 @@ export function generateClientConfig(
 
     [Peer]
     Endpoint = ${site.endpointAddress}
-    PublicKey = ${site.publicKey ?? ""}
+    PublicKey = ${site.publicKey ?? ""}${presharedKeyLine(client.presharedKey)}
     AllowedIPs = ${
       type === ClientConfigType.localOnly ||
       type === ClientConfigType.localOnlyDNS ||
@@ -54,10 +54,13 @@ export function generateClientConfig(
   return config;
 }
 
+/** A site as another site's peer, with the preshared key of the link between them (if it has one). */
+export type PeerSite = Site & { presharedKey?: null | string };
+
 export function generateWgServerConfig(
   settings: Settings[],
   site: Site,
-  otherSites: Site[],
+  otherSites: PeerSite[],
   clients: Client[],
 ): string {
   const wg_network = settings.find((s) => s.name === "wg_network")!.value;
@@ -97,7 +100,7 @@ export function generateWgServerConfig(
         .map((s) => {
           return `[Peer]
                   # site: ${s.name}
-                  PublicKey = ${s.publicKey}
+                  PublicKey = ${s.publicKey}${presharedKeyLine(s.presharedKey)}
                   Endpoint = ${s.endpointAddress}
                   PersistentKeepalive = 3600
                   AllowedIPs = ${[generateCIDR(wg_network, s.id, 0, "24"), s.localAddresses].filter(Boolean).join(", ")}
@@ -115,7 +118,7 @@ export function generateWgServerConfig(
         .map((c) => {
           return `[Peer]
                   # ${c.name}
-                  PublicKey = ${c.publicKey}
+                  PublicKey = ${c.publicKey}${presharedKeyLine(c.presharedKey)}
                   AllowedIPs = ${assignSiteClientCIDR(wg_network, site.id, c.id)}
                   `;
         })
@@ -132,6 +135,16 @@ export function generateWgServerConfig(
     .replaceAll(/\n{3,}/g, "\n\n")
     .trim()
     .concat("\n");
+}
+
+/** Goes right after a line's content, so a peer without a preshared key renders exactly as if there were no such thing. */
+function presharedKeyLine(presharedKey: null | string | undefined) {
+  return presharedKey ? `\nPresharedKey = ${presharedKey}` : "";
+}
+
+/** A new preshared key: 32 random bytes in base64, the same as `wg genpsk`. */
+export function generatePresharedKey() {
+  return crypto.randomBytes(32).toString("base64");
 }
 
 function assignClientCIDR(wg_network: string, site_id: number, client_id: number) {

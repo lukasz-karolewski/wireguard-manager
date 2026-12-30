@@ -23,7 +23,7 @@ func fakeBins(t *testing.T) (log string) {
 	dir := t.TempDir()
 	log = filepath.Join(dir, "calls.log")
 	scripts := map[string]string{
-		"wg-quick": `echo "wg-quick $*" >> ` + log + `; printf '[Interface]\nListenPort = 51820\n'`,
+		"wg-quick": `echo "wg-quick $*" >> ` + log + `; printf '[Interface]\nListenPort = 51820\n[Peer]\nPublicKey = a\n'`,
 		"wg": `echo "wg $*" >> ` + log + `
 case "$1" in
   syncconf) cat "$3" >> ` + log + ` ;;
@@ -50,7 +50,9 @@ func TestSyncConfFeedsStrippedConfigToWgSyncconf(t *testing.T) {
 	got, _ := os.ReadFile(log)
 	lines := strings.Split(string(got), "\n")
 	if lines[0] != "wg-quick strip wg0" || !strings.HasPrefix(lines[1], "wg syncconf wg0 ") ||
-		lines[2] != "[Interface]" || lines[3] != "ListenPort = 51820" {
+		lines[2] != "[Interface]" || lines[3] != "ListenPort = 51820" ||
+		// wg syncconf keeps a dropped preshared key unless told otherwise.
+		lines[6] != "PresharedKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" {
 		t.Fatalf("unexpected calls:\n%s", got)
 	}
 }

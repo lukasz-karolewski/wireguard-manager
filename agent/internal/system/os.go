@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/config"
+	"github.com/lukasz-karolewski/wireguard-manager/agent/internal/wgconf"
 )
 
 // OS implements agent.System and enroll.System on the host.
@@ -39,7 +40,8 @@ func (OS) EnableAndRestart(ctx context.Context, unit string) error {
 	return err
 }
 
-// SyncConf runs `wg syncconf <iface> <(wg-quick strip <iface>)`.
+// SyncConf runs `wg syncconf <iface> <(wg-quick strip <iface>)`, with preshared
+// keys that are no longer in the config cleared explicitly.
 func (o OS) SyncConf(ctx context.Context, iface string) error {
 	stripped, err := run(ctx, "wg-quick", "strip", iface)
 	if err != nil {
@@ -59,7 +61,7 @@ func (o OS) SyncConf(ctx context.Context, iface string) error {
 		tmp.Close()
 		return err
 	}
-	if _, err := tmp.WriteString(stripped); err != nil {
+	if _, err := tmp.WriteString(wgconf.ClearAbsentPresharedKeys(stripped)); err != nil {
 		tmp.Close()
 		return err
 	}

@@ -47,6 +47,7 @@ const data = {
       publicKey: "LaptopPubKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     },
   ],
+  presharedKeys: [] as RouterOutputs["site"]["get"]["presharedKeys"],
   site: {
     assignedNetwork: "172.16.1.0/24",
     configChanged: false,
