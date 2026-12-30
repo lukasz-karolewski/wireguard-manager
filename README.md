@@ -92,6 +92,10 @@ the hosts it manages.
   `/etc/wg-agent/` on that site; wireguard-manager serves configs without `PrivateKey` and clears the stored
   key from the database. Sites not yet enrolled, and all **client** private keys, are still stored in the
   SQLite database (`prod.db`); protect and back it up accordingly.
+- **Preshared keys.** They protect recorded traffic against future quantum computers. New clients get one; add them to
+  existing clients and to links between sites on their pages. They are stored in `prod.db`, including in past releases.
+  A site first receives its keys through a tunnel without one, so this is not complete protection. See
+  `docs/adr/0003-preshared-keys.md`.
 - **Agent authentication.** Each agent authenticates with a per-site bearer credential, stored only as a
   hash and revocable from the UI. The Agent endpoint is plain HTTP and is meant to be reachable only through
   the WireGuard tunnel.

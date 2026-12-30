@@ -6,9 +6,10 @@ import type { Prisma } from "~/generated/prisma/client";
 import { needsDeploy, type ReleaseStatus } from "~/lib/release-status";
 import { announceRelease } from "~/server/agent/events";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
-import { expectedPeers, loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
+import { presharedKeyPair, requirePresharedKeyAgents } from "~/server/preshared-keys";
+import { expectedPeers, findHubId, loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
 import { recordSiteAudit } from "~/server/utils/audit";
-import { generateCIDR } from "~/server/utils/common";
+import { generateCIDR, generatePresharedKey } from "~/server/utils/common";
 import { ActionType } from "~/server/utils/types";
 import { interfaceNameSchema, wgKeySchema } from "~/server/utils/validators";
 import { emptyToNull } from "~/utils";
@@ -117,7 +118,7 @@ export const siteRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const [{ config, hash, otherSites, site, wgNetwork }, defaultSiteId, latestRelease, baseRelease] =
+      const [{ config, hash, otherSites, presharedKeys, site, wgNetwork }, defaultSiteId, latestRelease, baseRelease] =
         await Promise.all([
           loadSiteConfig(ctx.db, input.id),
           getDefaultSiteId(ctx),
@@ -139,12 +140,15 @@ export const siteRouter = createTRPCRouter({
 
       const deployedConfig = baseRelease?.data ?? "";
       // Clients carry private keys, which this page has no use for: only their peer summary is returned.
-      const { clients: _clients, privateKey: _privateKey, ...siteFields } = site;
+      const { agent: _agent, clients: _clients, privateKey: _privateKey, ...siteFields } = site;
 
       return {
         config,
         deployedConfig,
         peers: expectedPeers(wgNetwork, site, otherSites, deployedConfig),
+        presharedKeys: otherSites
+          .filter((other) => other.publicKey && site.publicKey)
+          .map((other) => ({ id: other.id, name: other.name, ...presharedKeys.rollout(site, other) })),
         site: {
           ...siteFields,
           assignedNetwork: generateCIDR(wgNetwork, site.id, 0, "24"),
@@ -170,7 +174,7 @@ export const siteRouter = createTRPCRouter({
 
     return sites
       .toSorted((a, b) => a.name.localeCompare(b.name))
-      .map(({ clients: _clients, rendered, ...site }) => ({
+      .map(({ agent: _agent, clients: _clients, rendered, ...site }) => ({
         ...site,
         assignedNetwork: generateCIDR(wgNetwork ?? "", site.id, 0, "24"),
         isDefault: site.id === defaultSiteId,
@@ -235,6 +239,62 @@ export const siteRouter = createTRPCRouter({
       return await ctx.db.user.update({
         data: { defaultSiteId: input.id },
         where: { id: ctx.session.user.id },
+      });
+    }),
+
+  /**
+   * Adds, replaces or removes the preshared key of the link between two sites. Nothing changes on the sites until
+   * they are deployed: first the one that isn't the hub, then the hub (see PresharedKeys).
+   */
+  setPresharedKey: protectedProcedure
+    .input(z.object({ action: z.enum(["generate", "remove"]), id: z.number().int(), peerId: z.number().int() }))
+    .mutation(async ({ ctx, input }) => {
+      const { action, id, peerId } = input;
+      if (id === peerId) throw new TRPCError({ code: "BAD_REQUEST", message: "A site has no link to itself." });
+
+      const settings = await ctx.db.settings.findMany();
+      const sites = await ctx.db.site.findMany({
+        select: { agent: { select: { appliedReleaseId: true, version: true } }, id: true, name: true },
+        where: { id: { in: [id, peerId] } },
+      });
+      if (sites.length !== 2) throw new TRPCError({ code: "NOT_FOUND", message: "Site not found." });
+      requirePresharedKeyAgents(sites);
+      // Until an agent has applied a release, it isn't known which key its site runs.
+      const undeployed = sites.filter((site) => site.agent && site.agent.appliedReleaseId === null);
+      if (undeployed.length > 0) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: `Deploy ${undeployed.map((site) => site.name).join(" and ")} once before changing this key.`,
+        });
+      }
+      // The hub isn't necessarily one of these two sites, but it has to be known to tell whether it is.
+      const allSites = await ctx.db.site.findMany({ select: { id: true } });
+      if (findHubId(settings, allSites) === null) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "Set the Agent endpoint in Settings to the hub's tunnel address first. It tells which site has to get a new key last.",
+        });
+      }
+
+      const pair = presharedKeyPair(id, peerId);
+      await ctx.db.$transaction(async (tx) => {
+        if (action === "generate") {
+          const presharedKey = generatePresharedKey();
+          await tx.sitePresharedKey.upsert({
+            create: { ...pair, presharedKey },
+            update: { presharedKey },
+            where: { siteAId_siteBId: pair },
+          });
+        } else {
+          await tx.sitePresharedKey.deleteMany({ where: pair });
+        }
+        await recordSiteAudit(tx, {
+          actionType: ActionType.UPDATE,
+          data: { peerSiteId: peerId, presharedKey: action === "generate" ? "generated" : "removed" },
+          siteId: id,
+          userId: ctx.session.user.id!,
+        });
       });
     }),
 

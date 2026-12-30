@@ -102,7 +102,8 @@ data: {"releaseId":42,"hash":"e7add7aa...f028"}
 - The master treats the agent as **online** while a stream is open and updates `lastSeenAt` on open, on close,
   and on each status POST. When the last stream for a site closes, the agent is **offline**.
 - The agent treats ~60 s without any bytes (two missed heartbeats) as a dead connection and reconnects.
-- Re-establishing this stream after an apply is what satisfies the agent's rollback watchdog.
+- Re-establishing this stream after an apply, and getting the status report that follows accepted, is what satisfies the
+  agent's rollback watchdog (agents before `agent-v0.1.4` don't wait for the report).
 
 Raw example of the first bytes of a stream: `events.stream.txt`.
 
@@ -159,6 +160,9 @@ The master renders site configs **without** a `PrivateKey` line. Canonical form:
 - Runs of blank lines are collapsed to a single blank line.
 - No leading blank lines; the file ends with exactly one `\n`.
 - Exactly one `[Interface]` section, first, followed by zero or more `[Peer]` sections.
+- A `[Peer]` with a preshared key has a `PresharedKey` line right after `PublicKey`; one without has no such line. When
+  the agent applies a config with `wg syncconf`, it must clear the key of peers without that line, since `wg` would
+  keep it (agents before `agent-v0.1.4` don't). See [ADR 0003](adr/0003-preshared-keys.md).
 
 Fixture: `site-config.conf`, rendered by the TS test from `site-config.input.json`.
 

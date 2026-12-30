@@ -80,6 +80,39 @@ func DiskHash(onDisk []byte) string {
 	return Hash(StripKey(onDisk))
 }
 
+// noPresharedKey is how wg spells "no preshared key": 32 zero bytes.
+const noPresharedKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+func isPresharedKeyLine(line string) bool {
+	k, _, ok := strings.Cut(strings.TrimSpace(line), "=")
+	return ok && strings.EqualFold(strings.TrimSpace(k), "PresharedKey")
+}
+
+// ClearAbsentPresharedKeys adds an explicit empty PresharedKey to every [Peer]
+// that has none. `wg syncconf` leaves a running peer's preshared key in place
+// when the config just doesn't mention one, so without this a removed (or rolled
+// back) key would stay in use. Only for feeding `wg syncconf`; the config on
+// disk stays as the master rendered it.
+func ClearAbsentPresharedKeys(conf string) string {
+	var out strings.Builder
+	inPeer, hasKey := false, false
+	endSection := func() {
+		if inPeer && !hasKey {
+			out.WriteString("PresharedKey = " + noPresharedKey + "\n")
+		}
+	}
+	for _, l := range strings.Split(strings.TrimRight(conf, "\n"), "\n") {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "[") {
+			endSection()
+			inPeer, hasKey = strings.EqualFold(t, "[Peer]"), false
+		}
+		hasKey = hasKey || isPresharedKeyLine(l)
+		out.WriteString(l + "\n")
+	}
+	endSection()
+	return out.String()
+}
+
 // interfaceSettings returns the meaningful lines of the [Interface] section,
 // ignoring blanks, comments and PrivateKey. ok is false if there is no section.
 func interfaceSettings(conf []byte) (settings []string, ok bool) {

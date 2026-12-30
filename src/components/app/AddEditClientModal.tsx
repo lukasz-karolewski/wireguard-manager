@@ -103,7 +103,11 @@ export const AddEditClientModal = NiceModal.create<Props>(({ client }) => {
           </FormField>
           <FormField
             error={errors.private_key?.message}
-            help="Optional. Leave empty to generate a new key."
+            help={
+              isAdd
+                ? "Optional. Leave empty to generate new keys. With your own key, the client starts without a preshared key."
+                : "Optional. Leave empty to generate a new key."
+            }
             label="Private key"
           >
             <Input

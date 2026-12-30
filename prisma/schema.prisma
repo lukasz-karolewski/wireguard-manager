@@ -131,6 +131,24 @@ model Site {
   Release Release[]
   clients Client[]  @relation("ClientSites")
   agent   Agent?
+
+  // This site's links to other sites, split by which end of the pair it is
+  presharedKeysA SitePresharedKey[] @relation("PresharedKeySiteA")
+  presharedKeysB SitePresharedKey[] @relation("PresharedKeySiteB")
+}
+
+// The preshared key of the link between two sites; no row = the link has none. See docs/adr/0003-preshared-keys.md
+model SitePresharedKey {
+  // Always the lower site id, so each pair has one row
+  siteAId      Int
+  siteBId      Int
+  siteA        Site     @relation("PresharedKeySiteA", fields: [siteAId], references: [id], onDelete: Cascade)
+  siteB        Site     @relation("PresharedKeySiteB", fields: [siteBId], references: [id], onDelete: Cascade)
+  presharedKey String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@id([siteAId, siteBId])
 }
 
 // Runtime state of the agent running on a site (1:1). See docs/adr/0001-agent-based-config-distribution.md
@@ -140,13 +158,13 @@ model Agent {
   site   Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
   // Hash of the bearer credential; the credential itself is never stored
-  credentialHash String  @unique
+  credentialHash String    @unique
   version        String?
   lastSeenAt     DateTime?
   connected      Boolean   @default(false)
 
   appliedReleaseId Int?
-  appliedRelease   Release? @relation(fields: [appliedReleaseId], references: [id], onDelete: SetNull)
+  appliedRelease   Release?  @relation(fields: [appliedReleaseId], references: [id], onDelete: SetNull)
   appliedHash      String?
   // ApplyResult (src/lib/release-status.ts): applied | failed | rolled_back
   lastApplyStatus  String?
@@ -164,28 +182,30 @@ model Agent {
 }
 
 model Client {
-  id          Int      @id @default(autoincrement())
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  enabled     Boolean  @default(true)
-  name        String
-  email       String?
-  publicKey   String
-  privateKey  String
-  createdById String
-  createdBy   User     @relation(fields: [createdById], references: [id])
-  ownerId     String
-  owner       User     @relation("ClientOwner", fields: [ownerId], references: [id])
-  sites       Site[]   @relation("ClientSites")
+  id           Int      @id @default(autoincrement())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  enabled      Boolean  @default(true)
+  name         String
+  email        String?
+  publicKey    String
+  privateKey   String
+  // Shared with every site the client connects to; null = none
+  presharedKey String?
+  createdById  String
+  createdBy    User     @relation(fields: [createdById], references: [id])
+  ownerId      String
+  owner        User     @relation("ClientOwner", fields: [ownerId], references: [id])
+  sites        Site[]   @relation("ClientSites")
 }
 
 model Release {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   SiteId      Int
-  Site        Site     @relation(fields: [SiteId], references: [id])
-  createdAt   DateTime @default(now())
+  Site        Site      @relation(fields: [SiteId], references: [id])
+  createdAt   DateTime  @default(now())
   createdById String
-  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdBy   User      @relation(fields: [createdById], references: [id])
   hash        String
   data        String
   // ReleaseStatus (src/lib/release-status.ts): pending | applied | failed | rolled_back | superseded

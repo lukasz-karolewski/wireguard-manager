@@ -79,3 +79,24 @@ func TestInterfaceChanged(t *testing.T) {
 		})
 	}
 }
+
+func TestClearAbsentPresharedKeys(t *testing.T) {
+	const none = "PresharedKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+	cases := []struct{ name, conf, want string }{
+		{"no peers", "[Interface]\nListenPort = 1\n", "[Interface]\nListenPort = 1\n"},
+		{
+			"only peers without a key get the empty one",
+			"[Interface]\nListenPort = 1\n[Peer]\nPublicKey = a\n[Peer]\nPublicKey = b\npresharedkey=k\n[Peer]\nPublicKey = c\n",
+			"[Interface]\nListenPort = 1\n[Peer]\nPublicKey = a\n" + none +
+				"[Peer]\nPublicKey = b\npresharedkey=k\n[Peer]\nPublicKey = c\n" + none,
+		},
+		{"no trailing newline", "[Peer]\nPublicKey = a", "[Peer]\nPublicKey = a\n" + none},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := wgconf.ClearAbsentPresharedKeys(c.conf); got != c.want {
+				t.Fatalf("got:\n%s\nwant:\n%s", got, c.want)
+			}
+		})
+	}
+}
