@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "vitest";
 import type { Client, Settings, Site } from "~/generated/prisma/client";
-import { compute_hash, generateCIDR, generateWgServerConfig } from "./common";
+import { compute_hash, generateCIDR, generateClientConfig, generateWgServerConfig } from "./common";
+import { ClientConfigType } from "./types";
 
 test("generateCIDR should place site and device ids in the last two octets", () => {
   expect(generateCIDR("172.16.0.0/16", 1, 1)).toBe("172.16.1.1/16");
@@ -45,6 +46,38 @@ test("site config renders for an enrolled site whose private key has been nulled
   const config = generateWgServerConfig(settings, makeSite({ privateKey: null }), [], []);
 
   expect(config).toContain("[Interface]\nAddress = 10.13.1.1/16\nListenPort = 51820");
+});
+
+const PRESHARED_KEY = "cHJlc2hhcmVkS2V5QUFBQUFBQUFBQUFBQUFBQUFBQUE=";
+
+test("site config puts a peer's preshared key right after its public key, for site and client peers", () => {
+  const cabin = makeSite({ id: 2, name: "cabin", publicKey: "cabinPublicKey" });
+  const laptop = { id: 1, name: "laptop", presharedKey: PRESHARED_KEY, publicKey: "laptopPublicKey" } as Client;
+
+  const config = generateWgServerConfig(settings, makeSite(), [{ ...cabin, presharedKey: PRESHARED_KEY }], [laptop]);
+
+  expect(config).toContain(`PublicKey = cabinPublicKey\nPresharedKey = ${PRESHARED_KEY}\nEndpoint = `);
+  expect(config).toContain(`PublicKey = laptopPublicKey\nPresharedKey = ${PRESHARED_KEY}\nAllowedIPs = `);
+});
+
+test("site config has no PresharedKey line for peers without a key", () => {
+  const cabin = makeSite({ id: 2, name: "cabin", publicKey: "cabinPublicKey" });
+  const laptop = { id: 1, name: "laptop", presharedKey: null, publicKey: "laptopPublicKey" } as Client;
+
+  const config = generateWgServerConfig(settings, makeSite(), [{ ...cabin, presharedKey: null }], [laptop]);
+
+  expect(config).not.toContain("PresharedKey");
+});
+
+test.each([
+  [PRESHARED_KEY, `PublicKey = hubPublicKey\nPresharedKey = ${PRESHARED_KEY}\nAllowedIPs = `],
+  [null, "PublicKey = hubPublicKey\nAllowedIPs = "],
+])("client config with preshared key %s", (presharedKey, peerLines) => {
+  const laptop = { id: 1, presharedKey, privateKey: "laptopPrivateKey" } as Client;
+
+  const config = generateClientConfig(settings, makeSite(), laptop, ClientConfigType.localOnly);
+
+  expect(config).toContain(peerLines);
 });
 
 const fixturesDir = path.resolve(__dirname, "../../../protocol/fixtures");

@@ -23,6 +23,7 @@ import { SiteAlerts } from "./SiteAlerts";
 import { SiteNetworkCard } from "./SiteNetworkCard";
 import { SiteOverview } from "./SiteOverview";
 import { SitePeerTable } from "./SitePeerTable";
+import { SitePresharedKeys } from "./SitePresharedKeys";
 
 interface SiteDetailProps {
   agentEndpointSet: boolean;
@@ -240,6 +241,7 @@ export const SiteDetail: FC<SiteDetailProps> = ({ agentEndpointSet, agentStatus,
               />
             </Disclosure>
           ) : null}
+          {data.presharedKeys.length > 0 ? <SitePresharedKeys links={data.presharedKeys} site={data.site} /> : null}
           <Disclosure
             description={`The full ${data.site.interfaceName}.conf, without the site's private key`}
             title="Generated config"

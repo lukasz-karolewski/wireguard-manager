@@ -12,6 +12,7 @@ export interface ConfigChanges {
 interface ParsedPeer {
   body: string;
   name: string;
+  presharedKey: null | string;
 }
 
 /** Splits a rendered site config into its [Interface] section and its peers, keyed by public key. */
@@ -32,10 +33,17 @@ function parseConfig(config: string) {
       const comment = lines[1]?.startsWith("#") ? lines[1].slice(1).trim() : "";
       const name = comment.replace(/^site: /, "") || publicKey;
       const body = lines.filter((line) => !line.startsWith("### ")).join("\n");
-      peers.set(publicKey, { body, name });
+      const presharedKey =
+        lines.find((line) => line.startsWith("PresharedKey = "))?.slice("PresharedKey = ".length) ?? null;
+      peers.set(publicKey, { body, name, presharedKey });
     }
   }
   return { interfaceBody, peers };
+}
+
+/** The preshared key a config has for a peer: null when it has none, undefined when the peer isn't in the config. */
+export function findPresharedKey(config: string, peerPublicKey: null | string): null | string | undefined {
+  return peerPublicKey ? parseConfig(config).peers.get(peerPublicKey)?.presharedKey : undefined;
 }
 
 /** What deploying `newConfig` over `oldConfig` changes, in terms of peers rather than lines. */

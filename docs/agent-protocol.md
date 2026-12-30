@@ -159,6 +159,9 @@ The master renders site configs **without** a `PrivateKey` line. Canonical form:
 - Runs of blank lines are collapsed to a single blank line.
 - No leading blank lines; the file ends with exactly one `\n`.
 - Exactly one `[Interface]` section, first, followed by zero or more `[Peer]` sections.
+- A `[Peer]` with a preshared key has a `PresharedKey` line right after `PublicKey`; one without has no such line. When
+  the agent applies a config with `wg syncconf`, it must clear the key of peers without that line, since `wg` would
+  keep it (agents before `agent-v0.1.4` don't). See [ADR 0003](adr/0003-preshared-keys.md).
 
 Fixture: `site-config.conf`, rendered by the TS test from `site-config.input.json`.
 

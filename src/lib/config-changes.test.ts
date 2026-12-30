@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Client, Settings, Site } from "~/generated/prisma/client";
 import { generateWgServerConfig } from "~/server/utils/common";
-import { describeConfigChanges } from "./config-changes";
+import { describeConfigChanges, findPresharedKey } from "./config-changes";
 
 const settings = [{ name: "wg_network", value: "172.16.0.0/16" }] as Settings[];
 const hub = { id: 1, listenPort: 51_820, name: "Hub" } as Site;
@@ -53,5 +53,18 @@ describe("describeConfigChanges", () => {
 
   test("lists every peer as added when nothing was deployed", () => {
     expect(describeConfigChanges("", base).added).toEqual(["Cabin", "Laptop"]);
+  });
+});
+
+describe("findPresharedKey", () => {
+  const config = render(hub, [cabin], [{ ...laptop, presharedKey: "laptop-psk=" }]);
+
+  test.each([
+    ["the peer's key", "laptop-key", "laptop-psk="],
+    ["null for a peer without one", "cabin-key", null],
+    ["undefined for a peer not in the config", "phone-key", undefined],
+    ["undefined for a peer without a public key", null, undefined],
+  ])("returns %s", (_case, publicKey, expected) => {
+    expect(findPresharedKey(config, publicKey)).toBe(expected);
   });
 });

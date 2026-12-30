@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { InfoCard } from "../ui/info-card";
 import PageHeader from "../ui/page-header";
 import { AddEditClientModal, mapClientForEdit } from "./AddEditClientModal";
+import { ClientPresharedKey } from "./ClientPresharedKey";
 import { ConfigGrid } from "./ConfigGrid";
 import { SiteCard } from "./SiteCard";
 
@@ -170,6 +171,10 @@ export const ClientDetail: FC<ClientDetailProps> = ({ clientData, sites }) => {
             })}
         </div>
       )}
+
+      <div className="mt-8">
+        <ClientPresharedKey client={clientData.client} />
+      </div>
     </>
   );
 };
