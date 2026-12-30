@@ -35,7 +35,7 @@ handshake, which keeps sessions secret as long as that key is secret. Three prop
 - **A changed key never travels with changed interface settings** to a site's hub link. Those restart the tunnel, which
   needs a new handshake at once. The key waits for the next deploy. It also waits when a site (re-)enrolls.
 - **The agent clears absent keys**: it gives `wg syncconf` an explicit empty key for each peer without one. Changing a key
-  between sites, or removing a client's, therefore requires `agent-v0.1.4` on the sites involved. Otherwise a
+  between sites, or removing a client's, therefore requires `agent-v0.1.4` (since ADR 0004, `agent-v0.1.5`) on the sites involved. Otherwise a
   rollback would leave the new key in use and cut the site off.
 
 ## Consequences
@@ -43,8 +43,8 @@ handshake, which keeps sessions secret as long as that key is secret. Three prop
 - Between the two deploys of a hub link, the other site goes offline after 2 to 3 minutes, until the hub is deployed.
 - Preshared keys are stored in the database, in releases and in the config on each site, like client private keys. Anyone
   who can sign in can read them.
-- **The first delivery is not quantum-safe.** A site's key reaches it in a release, through a tunnel that has no
-  preshared key yet. The same goes for client keys on sites other than the hub. Someone who recorded that exchange and
-  later breaks Curve25519 can read the key. Delivering keys encrypted with ML-KEM, which the agent can do with Go's
-  standard library, would close this gap. It is not built.
+- **The tunnel alone doesn't protect the first delivery.** A site's key reaches it in a release, through a tunnel that has
+  no preshared key yet. The same goes for client keys on sites other than the hub. Someone who recorded that exchange and
+  later breaks Curve25519 could read the key. [ADR 0004](0004-sealed-releases.md) closes this gap by encrypting releases
+  with ML-KEM.
 - Authentication still relies on Curve25519 together with the preshared key.

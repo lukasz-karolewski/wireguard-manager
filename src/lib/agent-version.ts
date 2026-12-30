@@ -5,19 +5,19 @@
 const FIRST_SELF_UPDATING = [0, 1, 3] as const;
 
 /**
- * First agent release that clears a preshared key which is no longer in the config, including when it rolls back
- * (docs/adr/0003-preshared-keys.md).
+ * First agent release that fetches its releases sealed (docs/adr/0004-sealed-releases.md). It also clears preshared keys
+ * that are no longer in the config, which `agent-v0.1.4` introduced (docs/adr/0003-preshared-keys.md).
  */
-const FIRST_CLEARING_PRESHARED_KEYS = [0, 1, 4] as const;
+const FIRST_SEALING_RELEASES = [0, 1, 5] as const;
 
 /** Whether an agent reporting this version (its release tag, e.g. `agent-v0.1.3`) can update itself. */
 export function canSelfUpdate(version: string | null): boolean {
   return isAtLeast(version, FIRST_SELF_UPDATING);
 }
 
-/** Whether preshared keys can be changed safely on a site whose agent reports this version. */
+/** Whether preshared keys can be sent to, and changed on, a site whose agent reports this version. */
 export function canChangePresharedKeys(version: string | null): boolean {
-  return isAtLeast(version, FIRST_CLEARING_PRESHARED_KEYS);
+  return isAtLeast(version, FIRST_SEALING_RELEASES);
 }
 
 function isAtLeast(version: string | null, minimumVersion: readonly [number, number, number]): boolean {

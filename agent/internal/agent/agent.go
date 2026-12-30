@@ -350,7 +350,8 @@ func (a *Agent) reconcile(ctx context.Context, ev protocol.ReleaseEvent) error {
 	rel, err := a.client.FetchRelease(ctx, ev.ReleaseID)
 	if err != nil {
 		var se *protocol.StatusError
-		if errors.As(err, &se) && se.Code >= 400 && se.Code < 500 && se.Code != http.StatusUnauthorized {
+		if errors.As(err, &se) && se.Code >= 400 && se.Code < 500 && se.Code != http.StatusUnauthorized ||
+			errors.Is(err, protocol.ErrUnsealable) {
 			return a.fail(ctx, ev.ReleaseID, fmt.Sprintf("fetch release: %v", err))
 		}
 		return fmt.Errorf("fetch release %d: %w", ev.ReleaseID, err) // transient: retried on reconnect

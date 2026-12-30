@@ -48,6 +48,25 @@ export const releaseResponseSchema = z.object({
 });
 export type ReleaseResponse = z.infer<typeof releaseResponseSchema>;
 
+/** Standard padded base64 of exactly `bytes` bytes. */
+const base64Schema = (bytes: number) =>
+  z
+    .base64()
+    .length(Math.ceil(bytes / 3) * 4)
+    .refine((value) => Buffer.from(value, "base64").length === bytes);
+
+/** Body of `POST /api/agent/releases/:releaseId`: the agent's one-time ML-KEM-1024 encapsulation key. */
+export const sealedReleaseRequestSchema = z.object({ encapsulationKey: base64Schema(1568) });
+export type SealedReleaseRequest = z.infer<typeof sealedReleaseRequestSchema>;
+
+/** Its response: a `ReleaseResponse` that only the holder of the matching decapsulation key can read. */
+export const sealedReleaseResponseSchema = z.object({
+  kemCiphertext: base64Schema(1568),
+  nonce: base64Schema(12),
+  sealed: z.base64().min(1),
+});
+export type SealedReleaseResponse = z.infer<typeof sealedReleaseResponseSchema>;
+
 export { type ApplyResult, applyResultSchema } from "~/lib/release-status";
 
 export const peerStatusSchema = z.object({

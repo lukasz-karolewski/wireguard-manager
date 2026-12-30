@@ -99,15 +99,25 @@ export class PresharedKeys {
 }
 
 /**
- * Refuses to change a preshared key while a site involved runs an agent that can't take it back: `wg syncconf` keeps
- * a key that is no longer in the config, so older agents can neither remove one nor roll one back.
+ * Refuses to send or change preshared keys while a site involved runs an agent that isn't up to it: older ones fetch
+ * keys protected by nothing but the tunnel, and the oldest can't remove a key or roll one back.
  */
 export function requirePresharedKeyAgents(sites: { agent: null | { version: null | string }; name: string }[]) {
-  const outdated = sites.filter((site) => site.agent && !canChangePresharedKeys(site.agent.version));
-  if (outdated.length > 0) {
+  const names = (match: (version: null | string) => boolean) =>
+    sites.flatMap((site) => (site.agent && match(site.agent.version) ? site.name : [])).join(" and ");
+
+  const silent = names((version) => version === null);
+  if (silent) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
-      message: `Update the agent on ${outdated.map((site) => site.name).join(", ")} first. Older agents can't undo a preshared key change.`,
+      message: `Wait until the agent on ${silent} has connected. This involves preshared keys, which need a recent agent.`,
+    });
+  }
+  const outdated = names((version) => !canChangePresharedKeys(version));
+  if (outdated) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: `Update the agent on ${outdated} first. Older agents can't receive preshared keys safely.`,
     });
   }
 }

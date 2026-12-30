@@ -63,6 +63,9 @@
     "tsx": "^4.23.15",
     "vitest": "^5.1.2"
   },
+  "engines": {
+    "node": ">=24.7"
+  },
   "name": "wireguard-manager",
   "overrides": {
     "@types/react": "19.3.4",

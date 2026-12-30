@@ -114,7 +114,7 @@ describe("clientRouter key validation", () => {
 });
 
 describe("clientRouter setPresharedKey", () => {
-  function setup(version = "agent-v0.1.4") {
+  function setup(version = "agent-v0.1.5") {
     const db = {
       $transaction: vi.fn((fn: (t: unknown) => unknown) => fn(db)),
       auditLog: { create: vi.fn().mockResolvedValue({}) },
@@ -150,7 +150,7 @@ describe("clientRouter setPresharedKey", () => {
   });
 
   test("refuses to remove the key while a site's agent can't clear it", async () => {
-    const { caller, db } = setup("agent-v0.1.3");
+    const { caller, db } = setup("agent-v0.1.4");
 
     await expect(caller.setPresharedKey({ action: "remove", id: 3 })).rejects.toMatchObject({
       code: "PRECONDITION_FAILED",

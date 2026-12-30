@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Client, Settings, Site } from "~/generated/prisma/client";
 import { generateWgServerConfig, type PeerSite } from "~/server/utils/common";
-import { describeConfigChanges, findPresharedKey } from "./config-changes";
+import { bringsPresharedKeys, describeConfigChanges, findPresharedKey } from "./config-changes";
 
 const settings = [{ name: "wg_network", value: "172.16.0.0/16" }] as Settings[];
 const hub = { id: 1, listenPort: 51_820, name: "Hub" } as Site;
@@ -68,5 +68,22 @@ describe("findPresharedKey", () => {
     ["undefined for a site that only shares a client's name", { name: "Laptop", publicKey: null }, undefined],
   ])("returns %s", (_case, site, expected) => {
     expect(findPresharedKey(config, site)).toBe(expected);
+  });
+});
+
+describe("bringsPresharedKeys", () => {
+  const keyed = (cabinKey: null | string, laptopKey: null | string = null) =>
+    render(hub, [{ ...cabin, presharedKey: cabinKey }], [{ ...laptop, presharedKey: laptopKey }]);
+
+  test.each([
+    ["a first key", base, keyed("one="), true],
+    ["a replaced key", keyed("one="), keyed("two="), true],
+    ["a key in addition to a known one", keyed("one="), keyed("one=", "two="), true],
+    ["a key where nothing was deployed", "", keyed("one="), true],
+    ["no keys at all", "", base, false],
+    ["only known keys", keyed("one=", "two="), keyed("one=", "two="), false],
+    ["a removed key", keyed("one=", "two="), keyed("one="), false],
+  ])("for %s", (_case, before, after, expected) => {
+    expect(bringsPresharedKeys(before, after)).toBe(expected);
   });
 });

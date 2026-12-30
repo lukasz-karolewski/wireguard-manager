@@ -10,6 +10,8 @@ import {
   errorResponseSchema,
   releaseEventSchema,
   releaseResponseSchema,
+  sealedReleaseRequestSchema,
+  sealedReleaseResponseSchema,
   settingsEventSchema,
   statusRequestSchema,
 } from "./protocol";
@@ -41,6 +43,11 @@ describe("agent protocol fixtures", () => {
     const release = releaseResponseSchema.parse(readJsonFixture("release.response.json"));
     expect(release.config).toBe(readFixture("site-config.conf"));
     expect(compute_hash(release.config)).toBe(release.hash);
+  });
+
+  test("sealed release request and response fixtures are valid", () => {
+    expect(sealedReleaseRequestSchema.safeParse(readJsonFixture("sealed-release.request.json")).success).toBe(true);
+    expect(sealedReleaseResponseSchema.safeParse(readJsonFixture("sealed-release.response.json")).success).toBe(true);
   });
 
   test.each([

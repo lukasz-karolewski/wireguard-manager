@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import type { Prisma } from "~/generated/prisma/client";
+import { bringsPresharedKeys } from "~/lib/config-changes";
 import { needsDeploy, type ReleaseStatus } from "~/lib/release-status";
 import { announceRelease } from "~/server/agent/events";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
@@ -85,6 +86,10 @@ export const siteRouter = createTRPCRouter({
   /** Creates a pending Release holding the rendered config; the site's agent picks it up as its desired state. */
   deploy: protectedProcedure.input(z.object({ id: z.number() })).mutation(async ({ ctx, input }) => {
     const { config, hash, site } = await loadSiteConfig(ctx.db, input.id);
+    // A revoked agent can't fetch the release, so its version doesn't matter.
+    if (!site.agent?.revokedAt && bringsPresharedKeys(site.agent?.appliedRelease?.data ?? "", config)) {
+      requirePresharedKeyAgents([site]);
+    }
 
     const release = await ctx.db.$transaction(async (tx) => {
       const created = await tx.release.create({

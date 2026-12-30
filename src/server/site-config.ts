@@ -34,7 +34,9 @@ export async function getWgNetwork(db: Pick<PrismaClient, "settings">): Promise<
 }
 
 /** What each site runs now, which decides when a changed preshared key may reach its config. */
-const withAppliedConfig = { agent: { select: { appliedRelease: { select: { data: true } }, version: true } } } as const;
+const withAppliedConfig = {
+  agent: { select: { appliedRelease: { select: { data: true } }, revokedAt: true, version: true } },
+} as const;
 
 /**
  * - `deploy`: the config to deploy, which brings changed preshared keys;

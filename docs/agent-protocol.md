@@ -122,6 +122,31 @@ Response `200` (fixture: `release.response.json`):
 - The agent must verify `sha256(config) == hash` and that `hash` equals the hash from the triggering event
   before writing anything; on mismatch it reports `applyResult: "failed"`.
 
+### `POST /api/agent/releases/:releaseId` — sealed release fetch
+
+The same release, encrypted for this one request, so that breaking the tunnel's Curve25519 later doesn't reveal it. Why:
+[ADR 0004](adr/0004-sealed-releases.md). Agents use it since `agent-v0.1.5`.
+
+Request (fixture: `sealed-release.request.json`): `{ "encapsulationKey": "<base64>" }`, an ML-KEM-1024 (FIPS 203)
+encapsulation key of 1568 bytes. The agent generates a new key pair for every request and keeps it in memory only.
+
+Response `200` (fixture: `sealed-release.response.json`), all fields standard padded base64:
+
+| Field           | Content                                                                 |
+| --------------- | ----------------------------------------------------------------------- |
+| `kemCiphertext` | ML-KEM-1024 ciphertext (1568 bytes); decapsulates to the shared secret. |
+| `nonce`         | AES-GCM nonce (12 bytes).                                               |
+| `sealed`        | AES-256-GCM output: ciphertext followed by the 16-byte tag.             |
+
+- AES key: HKDF-SHA256 of the shared secret, empty salt, info `wireguard-manager sealed release v1`, 32 bytes.
+- Additional data: `:releaseId` as decimal ASCII.
+- Plaintext: the UTF-8 JSON body of `GET /api/agent/releases/:releaseId`, which the agent then checks in the same way.
+- Errors are those of the `GET`, plus `400` for an invalid encapsulation key.
+- A master from before this endpoint answers `405`; the agent then uses the `GET`.
+- The master doesn't deploy a config with a preshared key that is new to the site while its agent is older than
+  `agent-v0.1.5`, and answers `426` when such a release is requested with the `GET`.
+- An answer the agent can't decrypt is reported `failed`, not retried.
+
 ### `POST /api/agent/status` — status report (agent → master)
 
 Request body (fixtures: `status.request.*.json`):
@@ -239,6 +264,8 @@ Fixtures: `bootstrap-bundle.json` (decoded) and `bootstrap-bundle.txt` (encoded,
 | `event.update.json`                                              | `data` of an SSE `update` event.                                                |
 | `events.stream.txt`                                              | Raw SSE bytes: connected comment, release event, heartbeat.                     |
 | `release.response.json`                                          | `GET /api/agent/releases/42` body.                                              |
+| `sealed-release.request.json` / `sealed-release.response.json`   | Sealed release fetch; opens to `release.response.json`.                         |
+| `sealed-release.seed.txt`                                        | ML-KEM-1024 seed (base64) of the key pair used in them.                         |
 | `status.request.{applied,failed,rolled-back,never-applied}.json` | Status POST bodies.                                                             |
 | `error.response.json`                                            | Error body.                                                                     |
 | `bootstrap-bundle.json` / `bootstrap-bundle.txt`                 | Bundle, decoded / encoded.                                                      |
