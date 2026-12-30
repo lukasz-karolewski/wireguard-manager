@@ -19,9 +19,9 @@ export function presharedKeyPair(siteId: number, peerId: number) {
   return { siteAId: Math.min(siteId, peerId), siteBId: Math.max(siteId, peerId) };
 }
 
-/** The key the site runs for the link to its peer: null when none, undefined when the peer isn't in its config. */
+/** The key the site runs for the link to its peer: null when none, undefined when that isn't known. */
 const appliedKey = (site: LinkedSite, peer: LinkedSite) =>
-  findPresharedKey(site.agent?.appliedRelease?.data ?? "", peer.publicKey);
+  findPresharedKey(site.agent?.appliedRelease?.data ?? "", peer);
 
 /**
  * The preshared keys of the links between sites (docs/adr/0003-preshared-keys.md).
@@ -36,8 +36,11 @@ export class PresharedKeys {
 
   constructor(
     links: Pick<SitePresharedKey, "presharedKey" | "siteAId" | "siteBId">[],
-    /** Undefined when it can't be told which site is the hub; then keys are rendered without waiting. */
-    private readonly hubId: number | undefined,
+    /**
+     * Undefined while there is no Agent endpoint, so no agents to cut off. Null when it is set but can't be matched to a
+     * site: then no order is safe, and every site keeps the keys it runs.
+     */
+    private readonly hubId: null | number | undefined,
   ) {
     this.keys = new Map(links.map((link) => [`${link.siteAId}-${link.siteBId}`, link.presharedKey]));
   }
@@ -50,23 +53,32 @@ export class PresharedKeys {
 
   /** The key to put in `site`'s config for `peer`. `keepHubKey` leaves the link to the hub as it is now. */
   toRender(site: LinkedSite, peer: LinkedSite, keepHubKey: boolean): null | string {
-    if (site.id === this.hubId) return this.current(peer, site);
-    if (peer.id === this.hubId && keepHubKey) return this.current(site, peer);
+    if (this.hubId === null) return this.running(site, peer);
+    if (site.id === this.hubId) return this.ofHubLink(peer, site);
+    if (peer.id === this.hubId && keepHubKey) return this.ofHubLink(site, peer);
     return this.wanted(site, peer);
   }
 
   /** The key a link to the hub has now, which the other site decides. */
-  private current(site: LinkedSite, hub: LinkedSite): null | string {
+  private ofHubLink(site: LinkedSite, hub: LinkedSite): null | string {
     // Without an agent there is no release to wait for: the admin installs the config by hand.
-    if (!site.agent) return this.wanted(site, hub);
-    const applied = appliedKey(site, hub);
-    if (applied !== undefined) return applied;
-    // A site that hasn't applied a release with this hub yet was set up with what the hub expects of it.
-    return hub.agent ? (appliedKey(hub, site) ?? null) : this.wanted(site, hub);
+    return site.agent ? this.running(site, hub) : this.wanted(site, hub);
+  }
+
+  /** The key `site` runs for `peer`, or else what `peer` expects of it. */
+  private running(site: LinkedSite, peer: LinkedSite): null | string {
+    const own = appliedKey(site, peer);
+    if (own !== undefined) return own;
+    const expected = appliedKey(peer, site);
+    // Keys only change once both agents have applied a release, so if neither has, this one was installed by hand.
+    return expected === undefined ? this.wanted(site, peer) : expected;
   }
 
   /** Whether a link is meant to have a key, how far that has come, and the sites still to be deployed for it, in the order they have to be. */
-  rollout(site: LinkedSite, peer: LinkedSite): { hasKey: boolean; state: PresharedKeyState; waitingFor: string[] } {
+  rollout(
+    site: LinkedSite,
+    peer: LinkedSite,
+  ): { blocked: boolean; hasKey: boolean; state: PresharedKeyState; waitingFor: string[] } {
     const wanted = this.wanted(site, peer);
     const waitingFor = [
       [site, peer],
@@ -77,6 +89,8 @@ export class PresharedKeys {
       .toSorted((a, b) => Number(a.id === this.hubId) - Number(b.id === this.hubId) || a.id - b.id)
       .map((end) => end.name);
     return {
+      // Deploying won't help until the hub can be identified.
+      blocked: this.hubId === null && waitingFor.length > 0,
       hasKey: wanted !== null,
       state: waitingFor.length > 0 ? "rolling_out" : wanted ? "on" : "off",
       waitingFor,

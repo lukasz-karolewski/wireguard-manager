@@ -7,7 +7,7 @@ import { needsDeploy, type ReleaseStatus } from "~/lib/release-status";
 import { announceRelease } from "~/server/agent/events";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { presharedKeyPair, requirePresharedKeyAgents } from "~/server/preshared-keys";
-import { expectedPeers, findHubId, findSetting, loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
+import { expectedPeers, findHubId, loadAllSiteConfigs, loadSiteConfig } from "~/server/site-config";
 import { recordSiteAudit } from "~/server/utils/audit";
 import { generateCIDR, generatePresharedKey } from "~/server/utils/common";
 import { ActionType } from "~/server/utils/types";
@@ -254,14 +254,22 @@ export const siteRouter = createTRPCRouter({
 
       const settings = await ctx.db.settings.findMany();
       const sites = await ctx.db.site.findMany({
-        select: { agent: { select: { version: true } }, id: true, name: true },
+        select: { agent: { select: { appliedReleaseId: true, version: true } }, id: true, name: true },
         where: { id: { in: [id, peerId] } },
       });
       if (sites.length !== 2) throw new TRPCError({ code: "NOT_FOUND", message: "Site not found." });
       requirePresharedKeyAgents(sites);
+      // Until an agent has applied a release, it isn't known which key its site runs.
+      const undeployed = sites.filter((site) => site.agent && site.agent.appliedReleaseId === null);
+      if (undeployed.length > 0) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: `Deploy ${undeployed.map((site) => site.name).join(" and ")} once before changing this key.`,
+        });
+      }
       // The hub isn't necessarily one of these two sites, but it has to be known to tell whether it is.
       const allSites = await ctx.db.site.findMany({ select: { id: true } });
-      if (findSetting(settings, "agent_endpoint") && findHubId(settings, allSites) === undefined) {
+      if (findHubId(settings, allSites) === null) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message:

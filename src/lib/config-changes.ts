@@ -12,6 +12,7 @@ export interface ConfigChanges {
 interface ParsedPeer {
   body: string;
   name: string;
+  isSite: boolean;
   presharedKey: null | string;
 }
 
@@ -35,15 +36,25 @@ function parseConfig(config: string) {
       const body = lines.filter((line) => !line.startsWith("### ")).join("\n");
       const presharedKey =
         lines.find((line) => line.startsWith("PresharedKey = "))?.slice("PresharedKey = ".length) ?? null;
-      peers.set(publicKey, { body, name, presharedKey });
+      peers.set(publicKey, { body, isSite: comment.startsWith("site: "), name, presharedKey });
     }
   }
   return { interfaceBody, peers };
 }
 
-/** The preshared key a config has for a peer: null when it has none, undefined when the peer isn't in the config. */
-export function findPresharedKey(config: string, peerPublicKey: null | string): null | string | undefined {
-  return peerPublicKey ? parseConfig(config).peers.get(peerPublicKey)?.presharedKey : undefined;
+/**
+ * The preshared key a config has for another site: null when it has none, undefined when the site isn't in the config.
+ * A site that got a new key pair since the config was rendered is recognised by its name.
+ */
+export function findPresharedKey(
+  config: string,
+  site: { name: string; publicKey: null | string },
+): null | string | undefined {
+  const { peers } = parseConfig(config);
+  const peer =
+    (site.publicKey ? peers.get(site.publicKey) : undefined) ??
+    [...peers.values()].find(({ isSite, name }) => isSite && name === site.name);
+  return peer?.presharedKey;
 }
 
 /** What deploying `newConfig` over `oldConfig` changes, in terms of peers rather than lines. */

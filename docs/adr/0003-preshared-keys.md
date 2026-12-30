@@ -29,7 +29,9 @@ handshake, which keeps sessions secret as long as that key is secret. Three prop
   release its agent applied. The other site gets the new key over its open session and confirms it before that session
   ends. Then the hub shows a change to deploy, and that deploy restores the link. The order holds whatever the admin
   deploys first. The hub is the site whose tunnel address is the Agent endpoint, so keys between sites can't be changed
-  while that setting points anywhere else.
+  while that setting points anywhere else, and changes under way are put on hold.
+- **The master has to know what a site runs.** Keys of a link can't change until both agents have applied a release, and
+  an agent keeps its rollback protection until the master has accepted its report of the new release.
 - **A changed key never travels with changed interface settings** to a site's hub link. Those restart the tunnel, which
   needs a new handshake at once. The key waits for the next deploy. It also waits when a site (re-)enrolls.
 - **The agent clears absent keys**: it gives `wg syncconf` an explicit empty key for each peer without one. Changing a key

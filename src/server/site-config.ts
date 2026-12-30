@@ -45,14 +45,14 @@ type RenderPurpose = "bootstrap" | "deploy";
 
 /**
  * The hub: the site whose tunnel address is the Agent endpoint, through which every agent reaches this server.
- * Undefined when the endpoint is not set, or is not a site's tunnel address.
+ * Undefined when the endpoint is not set, null when it is not a site's tunnel address.
  */
-export function findHubId(settings: Settings[], sites: { id: number }[]): number | undefined {
+export function findHubId(settings: Settings[], sites: { id: number }[]): null | number | undefined {
   const agentEndpoint = findSetting(settings, "agent_endpoint");
   const wgNetwork = findWgNetwork(settings);
   if (!agentEndpoint || !wgNetwork) return undefined;
   const { hostname } = new URL(agentEndpoint);
-  return sites.find((site) => generateCIDR(wgNetwork, site.id, 1, "32") === `${hostname}/32`)?.id;
+  return sites.find((site) => generateCIDR(wgNetwork, site.id, 1, "32") === `${hostname}/32`)?.id ?? null;
 }
 
 function render(

@@ -17,9 +17,9 @@ async function renderOpen() {
     <NiceModal.Provider>
       <SitePresharedKeys
         links={[
-          { hasKey: false, id: 2, name: "Cabin", state: "off", waitingFor: [] },
-          { hasKey: true, id: 3, name: "Beach", state: "rolling_out", waitingFor: ["Beach", "Hub"] },
-          { hasKey: true, id: 4, name: "Office", state: "on", waitingFor: [] },
+          { blocked: false, hasKey: false, id: 2, name: "Cabin", state: "off", waitingFor: [] },
+          { blocked: false, hasKey: true, id: 3, name: "Beach", state: "rolling_out", waitingFor: ["Beach", "Hub"] },
+          { blocked: false, hasKey: true, id: 4, name: "Office", state: "on", waitingFor: [] },
         ]}
         site={{ id: 1, name: "Hub" }}
       />

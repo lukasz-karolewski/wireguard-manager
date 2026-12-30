@@ -72,7 +72,11 @@ export const SitePresharedKeys: FC<Props> = ({ links, site }) => {
                 <Badge variant={STATES[link.state].variant}>{STATES[link.state].label}</Badge>
               </span>
               {link.waitingFor.length > 0 ? (
-                <span className="text-caption text-ink-muted">Deploy {link.waitingFor.join(", then ")}.</span>
+                <span className="text-caption text-ink-muted">
+                  {link.blocked
+                    ? "On hold. Set the Agent endpoint in Global settings to the hub's tunnel address."
+                    : `Deploy ${link.waitingFor.join(", then ")}.`}
+                </span>
               ) : null}
             </div>
             <div className="flex items-center gap-2">

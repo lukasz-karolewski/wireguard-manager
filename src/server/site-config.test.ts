@@ -121,10 +121,10 @@ describe("preshared keys of links between sites", () => {
   const enrolledOnly = { appliedRelease: null, version: "agent-v0.1.4" };
 
   type Agent = null | ReturnType<typeof running> | typeof enrolledOnly;
-  function db(agents: [Agent, Agent, Agent], links: [number, number, null | string][]) {
+  function db(agents: [Agent, Agent, Agent], links: [number, number, null | string][], withSettings = settings) {
     return createDb(
       sites.map((s, i) => ({ ...s, agent: agents[i] })),
-      settings,
+      withSettings,
       links.flatMap(([siteAId, siteBId, presharedKey]) => (presharedKey ? [{ presharedKey, siteAId, siteBId }] : [])),
     );
   }
@@ -134,7 +134,7 @@ describe("preshared keys of links between sites", () => {
     const { config } = await loadSiteConfig(world, siteId);
     const all = await loadAllSiteConfigs(world);
     expect(all.sites.find((s) => s.id === siteId)!.rendered!.config).toBe(config);
-    return findPresharedKey(config, sites.find((s) => s.id === peerId)!.publicKey);
+    return findPresharedKey(config, sites.find((s) => s.id === peerId)!);
   }
 
   test.each([
@@ -184,13 +184,45 @@ describe("preshared keys of links between sites", () => {
 
     const { config } = await loadSiteConfig(world, CABIN, "bootstrap");
 
-    expect(findPresharedKey(config, hub.publicKey)).toBe(OLD);
+    expect(findPresharedKey(config, hub)).toBe(OLD);
   });
 
   test("a site enrolling with a hub that has no agent gets the key the hub was set up with by hand", async () => {
     const { config } = await loadSiteConfig(db([null, enrolledOnly, null], [[HUB, CABIN, NEW]]), CABIN, "bootstrap");
 
-    expect(findPresharedKey(config, hub.publicKey)).toBe(NEW);
+    expect(findPresharedKey(config, hub)).toBe(NEW);
+  });
+
+  test("a hand-installed key survives enrolling both sites before either is deployed", async () => {
+    const world = db([enrolledOnly, enrolledOnly, null], [[HUB, CABIN, OLD]]);
+
+    expect(await renderedKey(world, HUB, CABIN)).toBe(OLD);
+    expect(await renderedKey(world, CABIN, HUB)).toBe(OLD);
+  });
+
+  test("the hub follows the other site's key even when the hub was re-keyed since", async () => {
+    const world = db([running(HUB, { [CABIN]: OLD }), running(CABIN, { [HUB]: NEW }), null], [[HUB, CABIN, NEW]]);
+    const rekeyed = {
+      ...hub,
+      agent: running(HUB, { [CABIN]: OLD }),
+      publicKey: "rekeyedHub".padEnd(43, "A").concat("="),
+    };
+    vi.mocked(world.site.findUniqueOrThrow).mockResolvedValue(rekeyed as never);
+
+    expect(findPresharedKey((await loadSiteConfig(world, HUB)).config, cabin)).toBe(NEW);
+  });
+
+  test("while the hub can't be identified, every site keeps the key it runs", async () => {
+    const world = db(
+      [running(HUB, { [CABIN]: OLD }), running(CABIN, { [HUB]: OLD }), null],
+      [[HUB, CABIN, NEW]],
+      [WG_NETWORK, { name: "agent_endpoint", value: "http://wg.example.com:8888" }],
+    );
+
+    expect(await renderedKey(world, HUB, CABIN)).toBe(OLD);
+    expect(await renderedKey(world, CABIN, HUB)).toBe(OLD);
+    const { otherSites, presharedKeys, site } = await loadSiteConfig(world, HUB);
+    expect(presharedKeys.rollout(site, otherSites[0]!)).toMatchObject({ blocked: true, state: "rolling_out" });
   });
 
   test("a site without an agent doesn't hold the hub back", async () => {
@@ -211,7 +243,7 @@ describe("preshared keys of links between sites", () => {
 
     const { otherSites, presharedKeys, site } = await loadSiteConfig(world, HUB);
 
-    expect(presharedKeys.rollout(site, otherSites[0]!)).toEqual({ hasKey: true, state, waitingFor });
+    expect(presharedKeys.rollout(site, otherSites[0]!)).toEqual({ blocked: false, hasKey: true, state, waitingFor });
   });
 
   test.each([
@@ -222,6 +254,6 @@ describe("preshared keys of links between sites", () => {
 
     const { otherSites, presharedKeys, site } = await loadSiteConfig(world, HUB);
 
-    expect(presharedKeys.rollout(site, otherSites[0]!)).toEqual({ hasKey: false, state, waitingFor });
+    expect(presharedKeys.rollout(site, otherSites[0]!)).toEqual({ blocked: false, hasKey: false, state, waitingFor });
   });
 });

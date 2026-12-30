@@ -562,8 +562,16 @@ describe("siteRouter", () => {
   describe("setPresharedKey", () => {
     const AGENT_ENDPOINT = { name: "agent_endpoint", value: "http://172.16.1.1:8888" };
 
-    function setup({ endpoint = AGENT_ENDPOINT, version = "agent-v0.1.4" } = {}) {
-      const sites = [1, 2, 3].map((id) => ({ agent: { version }, id, name: `Site ${id}` }));
+    function setup({
+      appliedReleaseId = 9,
+      endpoint = AGENT_ENDPOINT,
+      version = "agent-v0.1.4",
+    }: {
+      appliedReleaseId?: null | number;
+      endpoint?: typeof AGENT_ENDPOINT;
+      version?: string;
+    } = {}) {
+      const sites = [1, 2, 3].map((id) => ({ agent: { appliedReleaseId, version }, id, name: `Site ${id}` }));
       const db = {
         $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(db)),
         auditLog: { create: vi.fn().mockResolvedValue({}) },
@@ -613,6 +621,7 @@ describe("siteRouter", () => {
 
     test.each([
       ["an agent is older than agent-v0.1.4", { version: "agent-v0.1.3" }, 2, "PRECONDITION_FAILED"],
+      ["an agent has not applied a release yet", { appliedReleaseId: null }, 2, "PRECONDITION_FAILED"],
       ["both ends are the same site", {}, 1, "BAD_REQUEST"],
       [
         "the hub can't be identified",

@@ -241,15 +241,24 @@ func (a *Agent) session(ctx context.Context) error {
 	a.backoff.reset()
 	a.log.Info("connected to master", "endpoint", a.cfg.AgentEndpoint)
 
-	if p := a.state.Pending; p != nil {
-		a.log.Info("apply confirmed by reconnect", "releaseId", p.ReleaseID)
+	previous := a.state
+	if p := previous.Pending; p != nil {
 		a.state.AppliedReleaseID, a.state.AppliedHash = intPtr(p.ReleaseID), strPtr(p.Hash)
 		a.state.AttemptedReleaseID, a.state.ApplyResult = intPtr(p.ReleaseID), strPtr(protocol.ResultApplied)
 		a.state.Error = ""
 		a.state.Pending = nil
+	}
+	reported := a.reportStatus(sctx)
+	if p := previous.Pending; p != nil {
+		if !reported {
+			// The master must know what the site runs: it derives the hub's preshared key from that.
+			a.state = previous
+			return errors.New("apply not confirmed: the master did not accept the status report")
+		}
+		a.log.Info("apply confirmed by reconnect", "releaseId", p.ReleaseID)
 		a.saveState()
 	}
-	if a.reportStatus(sctx) {
+	if reported {
 		a.extendUpdateDeadline(2 * a.statusInterval) // it works so far: let it reach the periodic report that confirms it
 	}
 

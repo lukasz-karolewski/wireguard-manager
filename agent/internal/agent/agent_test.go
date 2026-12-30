@@ -188,6 +188,30 @@ func TestWatchdogRollsBackWhenMasterUnreachableAfterApply(t *testing.T) {
 	m.WaitStatus(appliedRelease(44))
 }
 
+// The master picks the hub's preshared key from what the site reported, so an
+// apply it never heard of must not stick.
+func TestWatchdogRollsBackWhenMasterNeverAcceptsTheReport(t *testing.T) {
+	m, sys := startApplied(t, envOptions{rollbackTimeout: 300 * time.Millisecond})
+	good := sys.File(confPath)
+	setReject := func(v bool) {
+		m.mu.Lock()
+		m.rejectStatus = v
+		m.mu.Unlock()
+	}
+	applies := 0
+	sys.onApply = func(string) error {
+		applies++
+		setReject(applies == 1) // accept again once rolled back
+		return nil
+	}
+	m.Deploy(makeRelease(43, base(t)+"\n[Peer]\nPublicKey = bmV3\n"))
+
+	s := m.WaitStatus(resultFor(protocol.ResultRolledBack, 43))
+	if *s.AppliedReleaseID != 42 || sys.File(confPath) != good {
+		t.Fatalf("status %+v, config:\n%s", s, sys.File(confPath))
+	}
+}
+
 func TestApplyIsConfirmedByReconnectWithinTimeout(t *testing.T) {
 	m, sys := startApplied(t, envOptions{rollbackTimeout: 2 * time.Second})
 	// Tunnel flaps briefly after the apply but comes back before the timeout.
