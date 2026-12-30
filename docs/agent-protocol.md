@@ -132,11 +132,11 @@ encapsulation key of 1568 bytes. The agent generates a new key pair for every re
 
 Response `200` (fixture: `sealed-release.response.json`), all fields standard padded base64:
 
-| Field           | Content                                                                       |
-| --------------- | ----------------------------------------------------------------------------- |
-| `kemCiphertext` | ML-KEM-1024 ciphertext (1568 bytes); decapsulates to the shared secret.       |
-| `nonce`         | AES-GCM nonce (12 bytes).                                                     |
-| `sealed`        | AES-256-GCM output: ciphertext followed by the 16-byte tag.                   |
+| Field           | Content                                                                 |
+| --------------- | ----------------------------------------------------------------------- |
+| `kemCiphertext` | ML-KEM-1024 ciphertext (1568 bytes); decapsulates to the shared secret. |
+| `nonce`         | AES-GCM nonce (12 bytes).                                               |
+| `sealed`        | AES-256-GCM output: ciphertext followed by the 16-byte tag.             |
 
 - AES key: HKDF-SHA256 of the shared secret, empty salt, info `wireguard-manager sealed release v1`, 32 bytes.
 - Additional data: `:releaseId` as decimal ASCII.
