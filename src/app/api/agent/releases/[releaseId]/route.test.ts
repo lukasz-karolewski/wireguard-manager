@@ -1,5 +1,7 @@
+// @vitest-environment node
+import crypto from "node:crypto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { errorResponseSchema } from "~/server/agent/protocol";
+import { errorResponseSchema, sealedReleaseResponseSchema } from "~/server/agent/protocol";
 import type { FakeAgentWorld } from "~/server/agent/testing/fake-db";
 import { readFixture, readJsonFixture } from "~/server/agent/testing/fixtures";
 import {
@@ -12,7 +14,7 @@ import {
   HUB_TUNNEL_IP,
   seedAgentWorld,
 } from "~/server/agent/testing/seed";
-import { GET } from "./route";
+import { GET, POST } from "./route";
 
 const agentEnv = vi.hoisted(() => ({ AGENT_SOURCE_IP_CHECK: "on" as "on" | "off" }));
 vi.mock("~/env", () => ({ env: agentEnv }));
@@ -24,6 +26,31 @@ const fetchRelease = (releaseId: string | number, init: Parameters<typeof agentR
   GET(agentRequest(`/api/agent/releases/${releaseId}`, init), {
     params: Promise.resolve({ releaseId: String(releaseId) }),
   });
+
+const postRelease = (releaseId: number, body: string, init: Parameters<typeof agentRequest>[1]) => {
+  const { headers, url } = agentRequest(`/api/agent/releases/${releaseId}`, init);
+  return POST(new Request(url, { body, headers, method: "POST" }), {
+    params: Promise.resolve({ releaseId: String(releaseId) }),
+  });
+};
+
+/** A one-time key pair as the agent makes it, the request body carrying it, and how it opens the answer. */
+function agentKey() {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("ml-kem-1024");
+  // The raw encapsulation key is the last 1568 bytes of its SPKI form.
+  const encapsulationKey = publicKey.export({ format: "der", type: "spki" }).subarray(-1568).toString("base64");
+  const open = (json: unknown, releaseId: number): unknown => {
+    const { kemCiphertext, nonce, sealed } = sealedReleaseResponseSchema.parse(json);
+    const secret = crypto.decapsulate(privateKey, Buffer.from(kemCiphertext, "base64"));
+    const key = Buffer.from(crypto.hkdfSync("sha256", secret, "", "wireguard-manager sealed release v1", 32));
+    const data = Buffer.from(sealed, "base64");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(nonce, "base64"));
+    decipher.setAAD(Buffer.from(String(releaseId)));
+    decipher.setAuthTag(data.subarray(-16));
+    return JSON.parse(Buffer.concat([decipher.update(data.subarray(0, -16)), decipher.final()]).toString("utf8"));
+  };
+  return { body: JSON.stringify({ encapsulationKey }), open };
+}
 
 async function expectError(response: Response, status: number) {
   expect(response.status).toBe(status);
@@ -67,6 +94,17 @@ describe("GET /api/agent/releases/:releaseId", () => {
     for (const releaseId of ["abc", "0", "-1", "1.5"]) {
       await expectError(await fetchRelease(releaseId, { credential: HUB_CREDENTIAL, ip: HUB_TUNNEL_IP }), 400);
     }
+  });
+
+  test("GET refuses a release with a preshared key the site doesn't run yet, until it does", async () => {
+    const release = world.releases.find(({ id }) => id === HUB_RELEASE_ID)!;
+    release.data = String(release.data).replace(/^(PublicKey = .*)$/m, `$1\nPresharedKey = ${"A".repeat(43)}=`);
+    const fetchIt = () => fetchRelease(HUB_RELEASE_ID, { credential: HUB_CREDENTIAL, ip: HUB_TUNNEL_IP });
+
+    await expectError(await fetchIt(), 426);
+
+    world.agents[0]!.appliedReleaseId = HUB_RELEASE_ID;
+    expect((await fetchIt()).status).toBe(200);
   });
 
   describe("authentication", () => {
@@ -116,5 +154,40 @@ describe("GET /api/agent/releases/:releaseId", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ releaseId: CABIN_RELEASE_ID });
     });
+  });
+});
+
+describe("POST /api/agent/releases/:releaseId", () => {
+  const hub = { credential: HUB_CREDENTIAL, ip: HUB_TUNNEL_IP };
+  const keyBody = (bytes: Buffer) => JSON.stringify({ encapsulationKey: bytes.toString("base64") });
+
+  test("serves the same release as GET, readable only with the key in the request", async () => {
+    const { body, open } = agentKey();
+
+    const response = await postRelease(HUB_RELEASE_ID, body, hub);
+
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const release = readJsonFixture<{ config: string }>("release.response.json");
+    expect(text).not.toContain("[Interface]");
+    expect(text).not.toContain(JSON.stringify(release.config).slice(1, -1));
+    expect(open(JSON.parse(text), HUB_RELEASE_ID)).toEqual(release);
+  });
+
+  test.each([
+    ["is not JSON", "not json"],
+    ["has a malformed key", JSON.stringify({ encapsulationKey: "not base64!" })],
+    ["has a key of the wrong length", keyBody(Buffer.alloc(1184))],
+    ["has a key of the right length that is not valid", keyBody(Buffer.alloc(1568, 0xff))],
+  ])("returns 400 when the body %s", async (_case, body) => {
+    await expectError(await postRelease(HUB_RELEASE_ID, body, hub), 400);
+  });
+
+  test("refuses callers and releases the same way GET does", async () => {
+    const { body } = agentKey();
+
+    await expectError(await postRelease(HUB_RELEASE_ID, body, { ip: HUB_TUNNEL_IP }), 401);
+    await expectError(await postRelease(CABIN_RELEASE_ID, body, hub), 404);
+    await expectError(await postRelease(9999, body, hub), 404);
   });
 });

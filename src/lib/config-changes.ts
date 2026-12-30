@@ -57,6 +57,13 @@ export function findPresharedKey(
   return peer?.presharedKey;
 }
 
+/** Whether `newConfig` has a preshared key that `oldConfig` doesn't. */
+export function bringsPresharedKeys(oldConfig: string, newConfig: string): boolean {
+  const keysIn = (config: string) => [...parseConfig(config).peers.values()].flatMap((peer) => peer.presharedKey ?? []);
+  const known = new Set(keysIn(oldConfig));
+  return keysIn(newConfig).some((key) => !known.has(key));
+}
+
 /** What deploying `newConfig` over `oldConfig` changes, in terms of peers rather than lines. */
 export function describeConfigChanges(oldConfig: string, newConfig: string): ConfigChanges {
   const before = parseConfig(oldConfig);

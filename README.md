@@ -94,8 +94,8 @@ the hosts it manages.
   SQLite database (`prod.db`); protect and back it up accordingly.
 - **Preshared keys.** They protect recorded traffic against future quantum computers. New clients get one; add them to
   existing clients and to links between sites on their pages. They are stored in `prod.db`, including in past releases.
-  A site first receives its keys through a tunnel without one, so this is not complete protection. See
-  `docs/adr/0003-preshared-keys.md`.
+  Sites receive them encrypted with ML-KEM, which needs `agent-v0.1.5`. See `docs/adr/0003-preshared-keys.md` and
+  `docs/adr/0004-sealed-releases.md`, including what this doesn't protect.
 - **Agent authentication.** Each agent authenticates with a per-site bearer credential, stored only as a
   hash and revocable from the UI. The Agent endpoint is plain HTTP and is meant to be reachable only through
   the WireGuard tunnel.

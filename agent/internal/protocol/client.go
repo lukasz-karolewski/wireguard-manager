@@ -3,6 +3,7 @@ package protocol
 import (
 	"bytes"
 	"context"
+	"crypto/mlkem"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -82,10 +83,42 @@ func (c *Client) OpenEvents(ctx context.Context) (io.ReadCloser, error) {
 	return resp.Body, nil
 }
 
-// FetchRelease fetches the rendered key-less config for a release.
+// FetchRelease fetches the rendered key-less config for a release, sealed to a
+// one-time key (docs/adr/0004-sealed-releases.md). A master from before sealed
+// releases answers 405 and is asked for a plain one, as it always served them.
 func (c *Client) FetchRelease(ctx context.Context, id int) (Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.RequestTimeout)
 	defer cancel()
+	rel, err := c.fetchSealed(ctx, id)
+	var se *StatusError
+	if errors.As(err, &se) && se.Code == http.StatusMethodNotAllowed {
+		return c.fetchPlain(ctx, id)
+	}
+	return rel, err
+}
+
+func (c *Client) fetchSealed(ctx context.Context, id int) (Release, error) {
+	key, err := mlkem.GenerateKey1024()
+	if err != nil {
+		return Release{}, fmt.Errorf("generate one-time key: %w", err)
+	}
+	body, err := json.Marshal(SealedReleaseRequest{EncapsulationKey: key.EncapsulationKey().Bytes()})
+	if err != nil {
+		return Release{}, err
+	}
+	resp, err := c.do(ctx, http.MethodPost, fmt.Sprintf("/api/agent/releases/%d", id), body)
+	if err != nil {
+		return Release{}, err
+	}
+	defer resp.Body.Close()
+	var sealed SealedRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&sealed); err != nil {
+		return Release{}, fmt.Errorf("decode sealed release %d: %w", id, err)
+	}
+	return sealed.Open(key, id)
+}
+
+func (c *Client) fetchPlain(ctx context.Context, id int) (Release, error) {
 	resp, err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/agent/releases/%d", id), nil)
 	if err != nil {
 		return Release{}, err

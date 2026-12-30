@@ -14,8 +14,8 @@ test.each([
 });
 
 test.each([
-  ["agent-v0.1.3", false],
-  ["agent-v0.1.4", true],
+  ["agent-v0.1.4", false],
+  ["agent-v0.1.5", true],
   ["agent-v0.2.0", true],
   [null, false],
 ])("canChangePresharedKeys(%s) is %s", (version, expected) => {
