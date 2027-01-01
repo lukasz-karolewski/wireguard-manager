@@ -3,6 +3,7 @@ import "server-only";
 
 import type { Prisma } from "~/generated/prisma/client";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
+import { loadClientConnections } from "~/server/client-connections";
 import { requirePresharedKeyAgents } from "~/server/preshared-keys";
 import { generateClientConfig, generatePresharedKey } from "~/server/utils/common";
 import { wgGenkey, wgPubkey } from "~/server/utils/execShellCommand";
@@ -136,7 +137,11 @@ export const clientRouter = createTRPCRouter({
     .query(async ({ ctx, input }) => {
       // get the client
       const client = await ctx.db.client.findFirstOrThrow({
-        include: { createdBy: true, owner: true, sites: true },
+        include: {
+          createdBy: { select: { email: true, name: true } },
+          owner: { select: { email: true, name: true } },
+          sites: { omit: { privateKey: true } },
+        },
         where: { id: input.id },
       });
       if (!client.enabled) return { client, configs: [] };
@@ -161,6 +166,8 @@ export const clientRouter = createTRPCRouter({
       const configs: { configs: Config[]; site: (typeof sitesWithDefault)[number] }[] = [];
 
       for (const site of sitesWithDefault) {
+        // Without the site's key (its agent isn't enrolled yet) a config could never connect.
+        if (!site.publicKey) continue;
         const siteConfigs: Config[] = [];
         for (const entry of Object.entries(ClientConfigType)) {
           const [_description, type] = entry;
@@ -186,6 +193,7 @@ export const clientRouter = createTRPCRouter({
         configs,
       };
     }),
+
   getAll: protectedProcedure
     .input(
       z.object({
@@ -225,6 +233,11 @@ export const clientRouter = createTRPCRouter({
         where: whereConditions,
       });
     }),
+
+  /** Per site: whether the client is deployed there and how it is connected. Polled, so it carries no configs. */
+  getConnections: protectedProcedure
+    .input(z.object({ id: z.number() }))
+    .query(({ ctx, input }) => loadClientConnections(ctx.db, input.id)),
   remove: protectedProcedure
     .input(
       z.object({

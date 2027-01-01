@@ -1,4 +1,5 @@
 import type { ReadonlyURLSearchParams } from "next/navigation";
+import { toast } from "react-hot-toast";
 import { z } from "zod";
 
 export const createUrl = (pathname: string, params: ReadonlyURLSearchParams | URLSearchParams) => {
@@ -34,15 +35,18 @@ export function zodErrorsToString(error: unknown): string {
 
 const emptyStringToNull = z.literal("").transform(() => null);
 
-export async function downloadAllConfigsForSite(clientId: number, siteId: number) {
-  // Make a POST request to the server to download the zip file
-  const response = await fetch(`/api/download/${clientId.toString()}/${siteId.toString()}`, {
-    method: "POST",
-  });
+/** Saves a zip of every config variant for one site, or for all the client's sites when no site is given. */
+export async function downloadConfigBundle(clientId: number, siteId?: number) {
+  const path = siteId === undefined ? `/api/download/${clientId}` : `/api/download/${clientId}/${siteId}`;
+  const response = await fetch(path, { method: "POST" });
+  if (!response.ok) {
+    toast.error("Couldn't download the configs. Reload the page and try again.");
+    return;
+  }
 
   const blob = await response.blob();
   const contentDisposition = response.headers.get("Content-Disposition");
-  const suggestedName = contentDisposition?.split("filename=")[1] ?? "config.zip";
+  const suggestedName = decodeURIComponent(contentDisposition?.split("filename*=UTF-8''")[1] ?? "config.zip");
 
   // Use File System Access API to save the file
   if ("showSaveFilePicker" in globalThis) {

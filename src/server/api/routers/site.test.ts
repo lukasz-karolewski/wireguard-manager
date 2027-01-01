@@ -549,6 +549,26 @@ describe("siteRouter", () => {
     });
   });
 
+  test("getAll never returns a site's private key", async () => {
+    const db = {
+      release: { findMany: vi.fn().mockResolvedValue([]) },
+      settings: { findMany: vi.fn().mockResolvedValue([WG_NETWORK]) },
+      site: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ agent: null, clients: [], id: 1, name: "Hub", privateKey: PRIVATE_KEY }]),
+      },
+      sitePresharedKey: { findMany: vi.fn().mockResolvedValue([]) },
+      user: { findFirst: vi.fn().mockResolvedValue(null) },
+    };
+
+    const sites = await createCaller(db).getAll();
+
+    expect(sites[0]).not.toHaveProperty("privateKey");
+    expect(sites[0]).not.toHaveProperty("agent");
+    expect(JSON.stringify(sites)).not.toContain(PRIVATE_KEY);
+  });
+
   describe("getAll needsUpdate", () => {
     test("compares each site's rendered config with its latest release", async () => {
       const db = {

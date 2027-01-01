@@ -6,12 +6,8 @@ import { canSelfUpdate } from "~/lib/agent-version";
 import { applyResultSchema, releaseStatusSchema } from "~/lib/release-status";
 import { generateCredential, hashCredential } from "~/server/agent/credential";
 import { announceSettings, announceUpdate, closeSiteStreams } from "~/server/agent/events";
-import {
-  type BootstrapBundle,
-  encodeBootstrapBundle,
-  peerStatusSchema,
-  rollbackTimeoutSecondsSchema,
-} from "~/server/agent/protocol";
+import { isAgentOnline, reportedPeers } from "~/server/agent/peers";
+import { type BootstrapBundle, encodeBootstrapBundle, rollbackTimeoutSecondsSchema } from "~/server/agent/protocol";
 import { createTRPCRouter, protectedProcedure, type TrpcContext } from "~/server/api/trpc";
 import { findSetting, findWgNetwork, loadSiteConfig } from "~/server/site-config";
 import { recordSiteAudit } from "~/server/utils/audit";
@@ -20,11 +16,6 @@ import { wgKeySchema } from "~/server/utils/validators";
 
 const siteInput = z.object({ siteId: z.number().int() });
 const RELEASE_LIST_LIMIT = 20;
-/**
- * A peer in use renews its handshake at least every 3 minutes; the extra minute covers the agent reporting only
- * once a minute.
- */
-const PEER_ACTIVE_MS = 4 * 60 * 1000;
 
 export const agentRouter = createTRPCRouter({
   /**
@@ -149,9 +140,8 @@ export const agentRouter = createTRPCRouter({
     });
     if (!agent) return null;
 
-    const reported = peerStatusSchema.array().safeParse(agent.peerStatus);
-    const reportedPeers = reported.success ? reported.data : [];
-    const keys = reportedPeers.map((peer) => peer.publicKey);
+    const peers = reportedPeers(agent);
+    const keys = peers.map((peer) => peer.publicKey);
     const [sites, clients] = keys.length
       ? await Promise.all([
           ctx.db.site.findMany({ select: { name: true, publicKey: true }, where: { publicKey: { in: keys } } }),
@@ -159,9 +149,6 @@ export const agentRouter = createTRPCRouter({
         ])
       : [[], []];
     const nameByKey = new Map([...clients, ...sites].map(({ name, publicKey }) => [publicKey, name]));
-
-    const online = agent.connected && agent.revokedAt === null;
-    const activeSince = Date.now() - PEER_ACTIVE_MS;
 
     return {
       appliedReleaseId: agent.appliedReleaseId,
@@ -176,18 +163,8 @@ export const agentRouter = createTRPCRouter({
           }
         : null,
       lastSeenAt: agent.lastSeenAt,
-      online,
-      peers: reportedPeers.map((peer) => ({
-        // Only an online agent's report is recent enough to tell.
-        active: online && peer.latestHandshake * 1000 >= activeSince,
-        endpoint: peer.endpoint,
-        // Unix seconds; 0 means the peer never completed a handshake.
-        latestHandshake: peer.latestHandshake ? new Date(peer.latestHandshake * 1000) : null,
-        name: nameByKey.get(peer.publicKey) ?? null,
-        publicKey: peer.publicKey,
-        rxBytes: peer.rxBytes,
-        txBytes: peer.txBytes,
-      })),
+      online: isAgentOnline(agent),
+      peers: peers.map((peer) => ({ ...peer, name: nameByKey.get(peer.publicKey) ?? null })),
       revokedAt: agent.revokedAt,
       rollbackTimeoutSeconds: agent.rollbackTimeoutSeconds,
       version: agent.version,

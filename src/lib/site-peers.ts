@@ -28,7 +28,10 @@ export interface SitePeer {
   txBytes: number;
 }
 
-function stateOf(expected: ExpectedPeer, reported: ReportedPeer | undefined): PeerState {
+export function stateOf(
+  expected: Pick<ExpectedPeer, "deployed" | "publicKey">,
+  reported: Pick<ReportedPeer, "active" | "latestHandshake"> | undefined,
+): PeerState {
   if (reported) return reported.active ? "active" : reported.latestHandshake ? "idle" : "never";
   if (!expected.publicKey) return "no_key";
   return expected.deployed ? "unknown" : "not_deployed";

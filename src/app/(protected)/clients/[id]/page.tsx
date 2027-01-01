@@ -9,9 +9,14 @@ interface ClientDetailPageProps {
 
 const ClientDetailPage: FC<ClientDetailPageProps> = async ({ params }) => {
   const { id } = await params;
-  const [clientData, sites] = await Promise.all([api.client.get.query({ id: Number(id) }), api.site.getAll.query()]);
+  const clientId = Number(id);
+  const [clientData, connections, sites] = await Promise.all([
+    api.client.get.query({ id: clientId }),
+    api.client.getConnections.query({ id: clientId }),
+    api.site.getAll.query(),
+  ]);
 
-  return <ClientDetail clientData={clientData} sites={sites} />;
+  return <ClientDetail clientData={clientData} connections={connections} sites={sites} />;
 };
 
 export default ClientDetailPage;
